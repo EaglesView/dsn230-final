@@ -71,6 +71,15 @@ test("someone far away who stares at it for 2 s wakes it", () => {
   assert.ok(has(r2, "Sleep", "Waking", "Follow"), seq(r2));
 });
 
+test("out of range (smaller than minSize): ignored, even staring", () => {
+  const TINY = { present: true, size: 0.02, looking: true, phone: false };
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 10_000, cam: TINY }]);
+  assert.equal(r.m.state, "Sleep");
+  // ... and a followed person who walks out of range is gone.
+  const r2 = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 8000, cam: TINY }]);
+  assert.equal(r2.m.state, "Sleep", seq(r2));
+});
+
 test("far glances that come and go don't add up to a wake", () => {
   const FAR_LOOK = { ...FAR, looking: true };
   const glances = Array.from({ length: 10 }, () => [

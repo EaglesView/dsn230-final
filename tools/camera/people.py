@@ -44,7 +44,7 @@ class People:
         self.lock = threading.Lock()
         self.people = {}  # id -> person dict
         self.ids = itertools.count(1)
-        self.candidate = None  # unknown face being confirmed: {emb, first, hits}
+        self.candidates = []  # unknown faces being confirmed (several people can arrive together)
 
     def _embed(self, frame, row):
         aligned = self.rec.alignCrop(frame, np.asarray(row, np.float32).reshape(1, -1))
@@ -68,18 +68,22 @@ class People:
                 self._seen(best, emb, quality, crop_jpeg, now)
                 return best["id"]
             # Unknown: confirm over ~1 s of clear views before creating someone.
+            # One candidate per unknown face, so two strangers arriving together
+            # don't keep resetting each other.
             if box[2] < MIN_FACE_PX:
                 return None
-            c = self.candidate
-            if c is None or float(np.dot(emb, c["emb"])) < MATCH or now - c["last"] > 1.0:
-                self.candidate = {"emb": emb, "first": now, "last": now, "hits": 1}
+            self.candidates = [c for c in self.candidates if now - c["last"] <= 1.0]
+            c = max(self.candidates, key=lambda c: float(np.dot(emb, c["emb"])), default=None)
+            if c is None or float(np.dot(emb, c["emb"])) < MATCH:
+                if len(self.candidates) < 8:
+                    self.candidates.append({"emb": emb, "first": now, "last": now, "hits": 1})
                 return None
             c["hits"] += 1
             c["last"] = now
             c["emb"] = _norm(c["emb"] + emb)
             if now - c["first"] < NEW_AFTER_S or c["hits"] < NEW_MIN_HITS:
                 return None
-            self.candidate = None
+            self.candidates.remove(c)
             pid = next(self.ids)
             self.people[pid] = {
                 "id": pid,
@@ -132,7 +136,7 @@ class People:
     def clear(self):
         with self.lock:
             self.people.clear()
-            self.candidate = None
+            self.candidates = []
             self.ids = itertools.count(1)
 
 

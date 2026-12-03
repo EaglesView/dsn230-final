@@ -8,6 +8,7 @@ import { perception, touch } from "../lib/perception";
 import { noteSignals, noteTransition, peopleStore, watchPeople } from "../lib/people";
 import LayoutSetup from "../components/LayoutSetup";
 import PeopleWall from "../components/PeopleWall";
+import NoPhone from "../components/NoPhone";
 
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -24,6 +25,8 @@ export default function EyeView() {
   const [wsStatus, setWsStatus] = useState("—");
   const busRef = useRef(null);
   const [mediaFile, setMediaFile] = useState(null); // { url, kind } from the dashboard
+  // A phone is out (the eye hides from it): NO PHONE over the projection.
+  const [phoneAlert, setPhoneAlert] = useState(false);
   // First launch (no saved layout): open the projection setup.
   const [setup, setSetup] = useState(() => !embed && !controlsStore.get().layout);
 
@@ -148,6 +151,7 @@ export default function EyeView() {
   const onBehavior = (b) => {
     busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
     if (!embed) noteTransition(b, perception.personId); // the wall's tallies
+    setPhoneAlert(b.state === "Hide" || b.state === "Peek");
   };
 
   // L: reopen the projection setup.
@@ -204,6 +208,7 @@ export default function EyeView() {
       >
         <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
       </div>
+      {phoneAlert && !embed && controls.behavior && controls.noPhone !== false && <NoPhone />}
       {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
 
       {controls.debug && telemetry && (
