@@ -4,6 +4,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { gaze } from "../lib/gaze";
 import { MODELS } from "./models";
 import { PupilMedia } from "./PupilMedia";
+import { RetinaFace } from "./RetinaFace";
 import { media } from "../lib/media";
 import { initialMachine, step, TUNING, STATES } from "../lib/behavior";
 import { EyeAnimator, noise1 } from "../lib/animator";
@@ -103,6 +104,7 @@ export class EyeScene {
     this.mediaK = 0; // 0..1, eased toward media.shown
     this.waveK = 0; // 0..1, eased toward gaze.waving (camera)
     this.pupilMedia = new PupilMedia();
+    this.retina = new RetinaFace(); // the staring person's face (Reveal)
     this.mediaVersion = -1;
     this.handles = {};
     this.mixer = null;
@@ -173,6 +175,7 @@ export class EyeScene {
     // Dashboard overrides of the machine's timings (read live by step()).
     for (const [k, v] of Object.entries(c.tuning ?? {})) if (k in TUNING && Number.isFinite(v)) TUNING[k] = v;
     this.debug.visible = !!c.debug;
+    this.retina.setServer(c.cameraUrl);
     this.#playStateClip(c.fsm);
     this.axes.visible = !!c.debug;
   }
@@ -305,10 +308,18 @@ export class EyeScene {
     const mediaGoal = media.shown ? 1 : 0;
     this.mediaK += (mediaGoal - this.mediaK) * (1 - Math.exp(-(mediaGoal > this.mediaK ? 10 : 6) * dt));
     if (this.mediaK < 1e-3 && !media.shown) this.mediaK = 0;
-    // Reveal (stared at for 10 s) fades the media in slowly, on top of F.
-    const shownK = Math.max(this.mediaK, look?.reveal ?? 0);
-    this.pupilMedia.update(dt, shownK > 0);
-    this.handles.setMedia?.(this.pupilMedia.texture, this.pupilMedia.aspect, shownK, c.mediaSize ?? 0.2);
+    // Reveal (stared at for 10 s): the person's face fades into the pupil.
+    // Fetch it already while they stare in Follow, so it's there in time.
+    // Without a camera face (simulation), the pupil media stands in.
+    const st = this.machine.state;
+    const staring = st === "Reveal" || (st === "Follow" && this.signals?.looking);
+    this.retina.update(now, !!look && perception.source === "camera" && (staring || look.reveal > 0));
+    const reveal = look?.reveal ?? 0;
+    const useFace = reveal > 0 && reveal >= this.mediaK && this.retina.hasFace;
+    const shownK = Math.max(this.mediaK, reveal);
+    this.pupilMedia.update(dt, shownK > 0 && !useFace);
+    if (useFace) this.handles.setMedia?.(this.retina.texture, 1, shownK, Math.max(c.mediaSize ?? 0.2, 0.24));
+    else this.handles.setMedia?.(this.pupilMedia.texture, this.pupilMedia.aspect, shownK, c.mediaSize ?? 0.2);
     // 8. Camera: the followed person waves -> open the pupil a little.
     //    Fast in, gentle out; the state clip keeps running underneath.
     const waveGoal = gaze.waving ? 1 : 0;
@@ -342,6 +353,7 @@ export class EyeScene {
     });
     this.envMap?.dispose();
     this.pupilMedia.dispose();
+    this.retina.dispose();
     this.renderer.dispose();
   }
 

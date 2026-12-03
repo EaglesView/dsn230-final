@@ -17,6 +17,7 @@ Endpoints (default port 8787):
                                turned toward the camera (head pose from the face landmarks)
     http://HOST:8787/          status page with the annotated live preview
     http://HOST:8787/stream.mjpg   annotated preview (MJPEG), used by the dashboard
+    http://HOST:8787/face.jpg      crop of the followed face (retina, Reveal); 204 if nobody
     http://HOST:8787/status.json
 
 Privacy: frames are processed in memory and never written to disk. The preview
@@ -128,6 +129,7 @@ class Tracker:
         self.smooth = np.array([0.0, 0.0])
         self.wave = WaveDetector() if args.wave else None
         self.poses = []
+        self.face_jpeg, self.face_t, self.want_face_t = None, 0.0, 0.0
         # People + phones (NanoDet) run in their own thread on the latest frame:
         # ~35 ms per frame would halve the face tracking rate otherwise.
         self.objects, self.objects_t = [], 0.0
@@ -186,16 +188,18 @@ class Tracker:
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.args.height)
         return cap
 
-    def choose(self, faces, w, h):
+    def choose(self, faces, w, h, poses=()):
         """Follow the same person while they stay; switch only to someone clearly
         closer (bigger face). Returns (cx, cy, size, face_xywh) — 0..1 except
         the face box in pixels — or None."""
         if not faces:
             return None
         best, best_score = None, -1.0
-        for x, y, fw, fh, *_ in faces:
+        for i, (x, y, fw, fh, *_) in enumerate(faces):
             cx, cy, size = (x + fw / 2) / w, (y + fh / 2) / h, fw / w
             score = size
+            if i < len(poses) and poses[i] is not None and self.facing(poses[i]):
+                score *= self.args.look_bonus  # whoever looks at the eye gets its attention
             if self.target is not None:
                 dist = np.hypot(cx - self.target[0], cy - self.target[1])
                 if dist < max(self.target[2], size) * 1.2:
@@ -203,6 +207,25 @@ class Tracker:
             if score > best_score:
                 best, best_score = (cx, cy, size, (x, y, fw, fh)), score
         return best
+
+    def crop_face(self, frame, box, out=256):
+        """Square crop around the face (forehead to chin, a bit of hair), mirrored
+        like a reflection when the image is. Kept in memory only."""
+        h, w = frame.shape[:2]
+        x, y, fw, fh = box
+        side = max(fw, fh) * 1.7
+        cx, cy = x + fw / 2, y + fh * 0.45
+        x0, y0 = int(max(0, cx - side / 2)), int(max(0, cy - side / 2))
+        x1, y1 = int(min(w, cx + side / 2)), int(min(h, cy + side / 2))
+        if x1 - x0 < 16 or y1 - y0 < 16:
+            return
+        crop = cv2.resize(frame[y0:y1, x0:x1], (out, out), interpolation=cv2.INTER_CUBIC)
+        if self.args.mirror:
+            crop = cv2.flip(crop, 1)
+        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        if ok:
+            with self.lock:
+                self.face_jpeg, self.face_t = buf.tobytes(), time.time()
 
     def facing(self, pose):
         yaw, pitch = pose
@@ -239,7 +262,8 @@ class Tracker:
                 objects = self.objects if now - self.objects_t < 0.5 else []
             persons = [o for o in objects if o[0] == PERSON]
             phone = any(o[0] == CELL_PHONE for o in objects)
-            pick = self.choose(faces, w, h)
+            poses = [head_pose(f[5]) for f in faces]
+            pick = self.choose(faces, w, h, poses)
             # Hand the frame (and the followed face) to the detection thread.
             self.latest = (frame, pick[3] if pick is not None else None)
             with self.lock:
@@ -258,7 +282,6 @@ class Tracker:
                 _, waving = self.wave.update(frame, pick[3] if pick else None, now)
             # Looking at the eye: someone's head faces the camera (the camera sits
             # by the eye). Any face counts, not only the followed one.
-            poses = [head_pose(f[5]) for f in faces]
             looking = any(p is not None and self.facing(p) for p in poses)
             self.poses = poses
 
@@ -281,6 +304,9 @@ class Tracker:
                     "eyesClosed": bool(eyes_closed),
                     "blink": round(float(eyes_score), 2) if eyes_score is not None else None,
                 }
+            # Retina (Reveal): a crop of the followed face, only while the eye asks.
+            if pick is not None and now - self.want_face_t < 2.0:
+                self.crop_face(frame, pick[3])
             if self.want_preview > 0:
                 frame = frame.copy()  # the object thread may still be reading it
                 self.annotate(frame, faces, pick, objects)
@@ -369,6 +395,17 @@ def make_app(tracker, rate):
                     "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else ""), "clients": len(clients)}
         return web.json_response(body, headers={"Access-Control-Allow-Origin": "*"})
 
+    async def face(_request):
+        """Latest crop of the followed face (JPEG), for the retina. 204 when
+        nobody is followed. Asking for it is what turns the cropping on."""
+        tracker.want_face_t = time.time()
+        with tracker.lock:
+            jpeg, t = tracker.face_jpeg, tracker.face_t
+        headers = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
+        if jpeg is None or time.time() - t > 1.0:
+            return web.Response(status=204, headers=headers)
+        return web.Response(body=jpeg, content_type="image/jpeg", headers=headers)
+
     async def stream(request):
         resp = web.StreamResponse(headers={
             "Content-Type": "multipart/x-mixed-replace; boundary=frame",
@@ -409,6 +446,7 @@ def make_app(tracker, rate):
     app.router.add_get("/", index)
     app.router.add_get("/status.json", status)
     app.router.add_get("/stream.mjpg", stream)
+    app.router.add_get("/face.jpg", face)
     app.cleanup_ctx.append(broadcast)
     return app
 
@@ -436,6 +474,8 @@ def main():
                    help="disable closed-eye detection (MediaPipe)")
     p.add_argument("--eyes-closed", type=float, default=0.5,
                    help="blink score (0 open .. 1 shut) from which the eyes count as closed")
+    p.add_argument("--look-bonus", type=float, default=2.0,
+                   help="weight of a face looking at the eye when choosing whom to follow")
     p.add_argument("--smoothing", type=float, default=10, help="1/s, higher = snappier")
     p.add_argument("--stickiness", type=float, default=1.6, help="bonus for the person already followed")
     p.add_argument("--gain-x", type=float, default=1.0)

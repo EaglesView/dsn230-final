@@ -1,7 +1,7 @@
 
 import * as THREE from "three";
-import { MeshBasicNodeMaterial } from "three/webgpu";
-import { texture, uv, vec2, float, uniform, smoothstep } from "three/tsl";
+import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial } from "three/webgpu";
+import { texture, uv, vec2, vec3, float, uniform, smoothstep, mix, positionGeometry, normalGeometry } from "three/tsl";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -85,6 +85,8 @@ function setupRealistic(root) {
             cornea.mesh.scale.z = s;
             cornea.mesh.position.z = cornea.rim * (1 - s);
           }
+          // The socket shadow belongs to the open eye (see findLids).
+          lids.open.value = 1 - Math.min(1, 2 * (wake + blink + crisp));
         }
       : null,
     /**
@@ -138,6 +140,48 @@ function setupRealistic(root) {
   };
 }
 
+/**
+ * Skin with a socket shadow. Where the patch curls into the socket (close to
+ * the eyeball, and turned away from the viewer) it was lit like the cheek, so
+ * the corners showed flat, light, stretched faces. Darken it like the real
+ * cavity: dark and a bit red, right against the eye. Shading only, no
+ * geometry moves, so nothing can clip.
+ *
+ * It uses the rest pose (positionGeometry / normalGeometry, before the shape
+ * keys) and fades out as the lids close (`open`): the fold hidden in the
+ * socket becomes the visible lid when they shut.
+ */
+function skinMaterial(src, open) {
+  const m = new MeshPhysicalNodeMaterial({
+    map: src.map,
+    normalMap: src.normalMap,
+    normalScale: src.normalScale,
+    roughness: 0.6,
+    metalness: 0,
+    sheen: 1, // amount and color come from sheenNode,
+    sheenRoughness: 0.6,
+    sheenColor: new THREE.Color(0xffd2c0),
+    side: src.side,
+  });
+  // Faces turned away from the viewer (+Z) inside the socket, which reaches
+  // past the eyeball's sides at the corners: radius ~1.6 from its center.
+  // Measured by painting both terms on the model (see git history).
+  const hidden = smoothstep(0.65, 0.25, normalGeometry.z);
+  const inSocket = smoothstep(2.0, 1.5, positionGeometry.length());
+  const k = hidden.mul(inSocket).mul(open);
+  const base = texture(src.map, uv()).rgb;
+  m.colorNode = mix(base, base.mul(vec3(0.1, 0.035, 0.03)), k);
+  // Most of the light in there came from the environment (IBL), the sheen and
+  // the specular, not the base color: shut those off in the cavity too.
+  const lit = float(1).sub(k);
+  m.aoNode = float(1).sub(k.mul(0.92));
+  m.sheenNode = vec3(1, 0.82, 0.75).mul(0.4).mul(lit);
+  m.specularIntensityNode = lit;
+  m.name = "Skin";
+  src.dispose();
+  return m;
+}
+
 /** The clear dome over the iris, and the height of its rim (limbus) on +Z. */
 function findCornea(root) {
   let mesh = null;
@@ -158,17 +202,9 @@ function findLids(root) {
   if (!mesh) return null;
   const d = mesh.morphTargetDictionary;
   mesh.morphTargetInfluences.fill(0);
-  // Skin: a little sheen reads as soft skin under the projector light.
-  const m = mesh.material;
-  if (m) {
-    m.roughness = 0.6;
-    if ("sheen" in m) {
-      m.sheen = 0.4;
-      m.sheenRoughness = 0.6;
-      m.sheenColor?.set(0xffd2c0);
-    }
-  }
-  return { mesh, wake: d.WakeUp, blink: d.Blink, crisp: d.CrispedEye };
+  const open = uniform(1);
+  mesh.material = skinMaterial(mesh.material, open);
+  return { mesh, open, wake: d.WakeUp, blink: d.Blink, crisp: d.CrispedEye };
 }
 
 /**

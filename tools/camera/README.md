@@ -53,6 +53,12 @@ tools/camera/.venv/bin/python tools/camera/server.py --list   # lister les camé
   ou si quelqu'un le fixe 2 s de plus loin.
 - `looking`: un visage est tourné vers la caméra (`--look-yaw`, `--look-pitch`).
 - `phone`: un téléphone est détecté (`--phone-score`).
+- `eyesClosed`, `blink`: les yeux de la personne suivie sont fermés (MediaPipe, optionnel).
+
+`http://localhost:8787/face.jpg`: recadrage du visage suivi (256×256, en miroir), pour la
+**Révélation** (le visage dans la pupille). L'oeil le demande ~10 fois/s pendant qu'on le
+fixe; le serveur ne recadre que pendant ces demandes. La personne qui **regarde** l'oeil
+est suivie en priorité (`--look-bonus`), c'est donc son visage qui apparaît.
 
 ## Réglages utiles
 
@@ -79,5 +85,5 @@ tools/camera/.venv/bin/python tools/camera/server.py --list   # lister les camé
 - Téléphone: détecté s'il est assez grand dans l'image (tenu levé, à 1–3 m). Un objet
   sombre et rectangulaire peut parfois passer pour un téléphone; l'oeil demande 0,5 s de
   détection continue avant de se cacher.
-- Les images ne sont jamais enregistrées sur disque; l'aperçu n'est servi qu'en local
-  par défaut.
+- Les images ne sont jamais enregistrées sur disque (ni le flux, ni le recadrage du visage);
+  l'aperçu et `/face.jpg` ne sont servis qu'en local par défaut.
