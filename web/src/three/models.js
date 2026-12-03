@@ -1,5 +1,6 @@
 
 import * as THREE from "three";
+import { Lashes } from "./Lashes";
 import { MeshBasicNodeMaterial, MeshSSSNodeMaterial } from "three/webgpu";
 import {
   Fn,
@@ -79,6 +80,7 @@ function setupRealistic(root) {
   const screen = createMediaDisc(root);
   const lids = findLids(root);
   const cornea = findCornea(root);
+  const lashes = lids ? new Lashes(lids.mesh) : null;
 
   return {
     /**
@@ -106,6 +108,7 @@ function setupRealistic(root) {
           }
           // The socket shadow belongs to the open eye (see findLids).
           lids.open.value = 1 - Math.min(1, 2 * (wake + blink + crisp));
+          lashes?.update();
         }
       : null,
     /**
