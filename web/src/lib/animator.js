@@ -32,6 +32,8 @@ const LOOK = {
   Flinch: { lids: [0, 0, 1], rate: 60, blinks: null, gaze: "target", gazeSpeed: 8, zoom: 1, pupil: 0.95 },
   Sulk: { lids: [0, 1, 0.45], rate: 8, blinks: null, gaze: "away", gazeSpeed: 3, zoom: 1, pupil: 0.6 },
   FallAsleep: { lids: [1, 0, 0], rate: 1.1, blinks: null, gaze: "linger", gazeSpeed: 2, zoom: 1, pupil: -0.2 },
+  // Middle finger: a cold, narrowed glare, turning away; pupil pinpoint.
+  Offended: { lids: [0, 0, 0.45], rate: 12, blinks: null, gaze: "away", gazeSpeed: 6, zoom: 1, pupil: 0.75 },
 };
 
 // How fast the zoom moves: Inspect creeps in, SnapBack jumps back.
@@ -87,7 +89,7 @@ export class EyeAnimator {
       this.#scheduleBlink(now, look);
       if (state === "SnapBack") this.blinkAt = now; // one "innocent" blink
       if (state === "Flinch") this.glareUntil = now + 1400 + GLARE_MS;
-      if (state === "Hide" || state === "Sulk") this.awaySide = person.x > 0 ? -1 : 1;
+      if (state === "Hide" || state === "Sulk" || state === "Offended") this.awaySide = person.x > 0 ? -1 : 1;
       if (from === "Sleep" && state === "Flinch") this.wake = 0; // startled awake
     }
     const age = now - this.enteredAt;

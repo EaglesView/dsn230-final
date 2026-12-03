@@ -13,7 +13,8 @@ Endpoints (default port 8787):
                                {"x": -1..1, "y": -1..1, "present": bool, "count": n, "size": 0..1,
                                 "wave": bool, "looking": bool, "phone": bool,
                                 "faces": n, "persons": n, "eyesClosed": bool, "blink": 0..1|null,
-                                "touch": bool, "cameraOk": bool, "personId": n|null}
+                                "touch": bool, "cameraOk": bool, "personId": n|null,
+                                "middleFinger": bool}
                                personId = who the followed face is (people.py), null if unknown
                                touch = the Adafruit touch sensor (USB serial, touch_serial.py)
                                wave = the followed person is waving; looking = a face is
@@ -44,6 +45,7 @@ from aiohttp import WSMsgType, web
 from wave_detect import WaveDetector
 from object_detect import CELL_PHONE, MODEL as OBJECT_MODEL, PERSON, ObjectDetector
 import eyes_detect
+import hands_detect
 from touch_serial import TouchSerial
 import people as people_mod
 
@@ -171,6 +173,14 @@ class Tracker:
             self.object_detector = ObjectDetector(score=min(args.person_score, args.phone_score))
         elif args.objects:
             print("[camera] NanoDet model missing: no person / phone detection (see README)")
+        # Middle finger (MediaPipe hands, optional), on each person's upper body.
+        self.hands, self.finger_t = None, 0.0
+        if args.hands:
+            ok, why = hands_detect.available()
+            if ok:
+                self.hands = hands_detect.Hands()
+            else:
+                print(f"[camera] no hand detection: {why}")
         # Memory of the people met (SFace identities, in memory only).
         self.people = people_mod.People() if args.people and people_mod.available() else None
         if args.people and self.people is None:
@@ -187,7 +197,7 @@ class Tracker:
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
-        if self.object_detector is not None or self.eyes is not None or self.people is not None:
+        if self.object_detector is not None or self.eyes is not None or self.people is not None or self.hands is not None:
             threading.Thread(target=self.run_objects, daemon=True).start()
 
     def run_objects(self):
@@ -212,6 +222,12 @@ class Tracker:
                     self.eyes_score, self.eyes_t = score, time.time()
             if self.people is not None:
                 self.identify(frame, faces, target)
+            if self.hands is not None:
+                with self.lock:
+                    persons = [o for o in self.objects if o[0] == PERSON]
+                if self.hands.detect(frame, persons):
+                    with self.lock:
+                        self.finger_t = time.time()
 
     def identify(self, frame, faces, target):
         """Who are the faces in view (people.py)? Remembers new people and
@@ -376,6 +392,7 @@ class Tracker:
                     "eyesClosed": bool(eyes_closed),
                     "cameraOk": True,
                     "personId": self.person_id if now - self.person_t < 1.0 else None,
+                    "middleFinger": now - self.finger_t < 0.3,
                     "blink": round(float(eyes_score), 2) if eyes_score is not None else None,
                 }
             # Retina (Reveal): a crop of the followed face, only while the eye asks.
@@ -395,6 +412,11 @@ class Tracker:
 
     def annotate(self, frame, faces, pick, objects=()):
         h, w = frame.shape[:2]
+        if self.hands is not None:
+            for pts, flag in self.hands.last_hands:
+                col = (73, 80, 247) if flag else (131, 237, 29)
+                for px, py in pts:
+                    cv2.circle(frame, (int(px), int(py)), 2, col, -1)
         for cid, score, x, y, ow, oh in objects:
             phone = cid == CELL_PHONE
             col = (46, 147, 251) if phone else (180, 120, 255)
@@ -429,6 +451,8 @@ class Tracker:
             label += "  LOOKING"
         if s.get("phone"):
             label += "  PHONE"
+        if s.get("middleFinger"):
+            label += "  MIDDLE FINGER"
         if s.get("blink") is not None:
             label += f"  eyes {'CLOSED' if s.get('eyesClosed') else 'open'} {s['blink']:.2f}"
         cv2.rectangle(frame, (0, 0), (w, 22), (23, 14, 14), -1)
@@ -466,7 +490,7 @@ def make_app(tracker, rate):
     async def status(_request):
         with tracker.lock:
             body = {**tracker.state, "fps": round(tracker.fps, 1), "camera": str(tracker.camera),
-                    "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else ""), "clients": len(clients),
+                    "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else "") + (" + Hands" if tracker.hands else ""), "clients": len(clients),
                     "touch": tracker.touch.down, "touchSensor": tracker.touch.status()}
         return web.json_response(body, headers={"Access-Control-Allow-Origin": "*"})
 
@@ -579,6 +603,8 @@ def main():
     p.add_argument("--touch-baud", type=int, default=115200)
     p.add_argument("--no-people", dest="people", action="store_false",
                    help="don't remember the people met (SFace identities)")
+    p.add_argument("--no-hands", dest="hands", action="store_false",
+                   help="disable middle finger detection (MediaPipe hands)")
     p.add_argument("--smoothing", type=float, default=10, help="1/s, higher = snappier")
     p.add_argument("--stickiness", type=float, default=1.6, help="bonus for the person already followed")
     p.add_argument("--gain-x", type=float, default=1.0)

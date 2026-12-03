@@ -28,6 +28,7 @@ export const BEHAVIOR_INFO = {
   Hide: { fr: "Cachette", tone: "legendary", exit: "téléphone parti / toutes les 6 s → Coup d'oeil" },
   Peek: { fr: "Coup d'oeil", tone: "legendary", exit: "1,2 s → retour au calme (encore un téléphone → Cachette)" },
   Flinch: { fr: "Sursaut", tone: "primary", exit: "1,4 s → retour au calme · 3 touchers en 15 s → Bouderie" },
+  Offended: { fr: "Offensé", tone: "primary", exit: "4 s → Suivi (ignore le doigt pendant 3 s)" },
   Sulk: { fr: "Bouderie", tone: "primary", exit: "8 s (prolongée par les touchers, 33 s max) → retour au calme" },
 };
 
@@ -37,6 +38,7 @@ const SIGNALS = [
   ["near", "Proche"],
   ["looking", "Regarde"],
   ["eyesClosed", "Yeux fermés"],
+  ["middleFinger", "Doigt"],
   ["phone", "Téléphone"],
 ];
 
@@ -71,7 +73,7 @@ export default function BehaviorPanel({ controls, update, behavior, transitions,
   const state = behavior?.state;
   const info = BEHAVIOR_INFO[state];
   const sig = behavior?.signals ?? {};
-  const sim = behavior?.sim ?? { present: false, looking: false, phone: false, eyesClosed: false };
+  const sim = behavior?.sim ?? { present: false, looking: false, phone: false, eyesClosed: false, middleFinger: false };
   const camera = behavior?.source === "camera";
   const tuning = controls.tuning ?? {};
   const knob = (k) => tuning[k] ?? DEFAULTS[k];
@@ -171,6 +173,7 @@ export default function BehaviorPanel({ controls, update, behavior, transitions,
             <Toggle checked={sim.looking} disabled={camera} onChange={(v) => sendSim({ looking: v })} label="Regarde l'oeil (2)" />
             <Toggle checked={!!sim.eyesClosed} disabled={camera} onChange={(v) => sendSim({ eyesClosed: v })} label="Ferme les yeux (E)" />
             <Toggle checked={sim.phone} disabled={camera} onChange={(v) => sendSim({ phone: v })} label="Sort son téléphone (P)" />
+            <Toggle checked={!!sim.middleFinger} disabled={camera} onChange={(v) => sendSim({ middleFinger: v })} label="Doigt d'honneur (M)" />
             {camera && (
               <p className="font-serif text-xs text-foreground/50">
                 Perception caméra : la caméra décide (passe à « Simulation » pour répéter sans elle). Le toucher reste simulable.

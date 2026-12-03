@@ -299,7 +299,8 @@ test("4 hours of random visitors: valid states, nothing stuck, bounded memory", 
     if (x < 0.25) return NOBODY;
     if (x < 0.35) return FAR;
     if (x < 0.55) return NEAR;
-    if (x < 0.85) return LOOK;
+    if (x < 0.82) return LOOK;
+    if (x < 0.85) return { ...LOOK, middleFinger: true };
     if (x < 0.95) return PHONE;
     return null; // camera hiccup
   };
@@ -313,6 +314,7 @@ test("4 hours of random visitors: valid states, nothing stuck, bounded memory", 
     Inspect: T.inspectMaxMs,
     Hide: T.peekEveryMs,
     Boot: T.bootTimeoutMs,
+    Offended: T.offendedMs,
   };
   const sig = createSignals();
   let m = initialMachine(0);
@@ -338,4 +340,28 @@ test("4 hours of random visitors: valid states, nothing stuck, bounded memory", 
     assert.ok(m.touches.length <= T.sulkTouches);
   }
   for (const s of STATES) if (s !== "Boot") assert.ok(seen.has(s), `never visited ${s}`);
+});
+
+test("middle finger: offended (4 s), then back to Follow; held finger doesn't loop instantly", () => {
+  const FINGER = { ...LOOK, middleFinger: true };
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 1000, cam: FINGER }]);
+  assert.equal(r.m.state, "Offended", seq(r));
+  const back = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 800, cam: FINGER }, { ms: 5000, cam: LOOK }]);
+  assert.ok(has(back, "Follow", "Offended", "Follow"), seq(back));
+  // Held for 10 s: offended, cooldown (Follow), offended again — never stuck, never flickering.
+  const held = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 10_000, cam: FINGER }]);
+  const offended = held.states.filter((s) => s === "Offended").length;
+  assert.ok(offended >= 2 && offended <= 3, seq(held));
+});
+
+test("a quick hand movement (under 0.5 s) is not a middle finger", () => {
+  const FINGER = { ...LOOK, middleFinger: true };
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 300, cam: FINGER }, { ms: 2000, cam: LOOK }]);
+  assert.ok(!r.states.includes("Offended"), seq(r));
+});
+
+test("a phone beats the middle finger", () => {
+  const BOTH = { ...LOOK, middleFinger: true, phone: true };
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 1500, cam: BOTH }]);
+  assert.equal(r.m.state, "Hide", seq(r));
 });

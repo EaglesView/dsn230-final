@@ -1,4 +1,5 @@
-# Optional: closed-eye detection (eyes_detect.py, MediaPipe Face Landmarker).
+# Optional: closed-eye detection (eyes_detect.py, MediaPipe Face Landmarker) and
+# middle finger detection (hands_detect.py, MediaPipe Hand Landmarker).
 # mediapipe's metadata pulls opencv-contrib-python, which would clash with
 # opencv-python-headless (both install cv2), so install it WITHOUT its deps:
 #

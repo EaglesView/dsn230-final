@@ -23,6 +23,7 @@ const blankStats = () => ({
   sulked: 0,
   phones: 0,
   eyesClosed: 0,
+  fingers: 0,
 });
 
 function bump(id, fn) {
@@ -54,6 +55,7 @@ export function noteTransition({ state, prev, at, eyesClosed }, personId) {
   if (state === "Flinch" || (state === "Sulk" && prev !== "Sulk")) bump(personId, (s) => s.touches++);
   if (state === "Sulk") bump(personId, (s) => s.sulked++);
   if (state === "Hide") bump(personId, (s) => s.phones++);
+  if (state === "Offended") bump(personId, (s) => s.fingers++);
 }
 
 let eyesWereClosed = false;

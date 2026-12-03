@@ -60,6 +60,7 @@ const BEHAVIOR_COLOR = {
   Flinch: 0xf75049,
   Sulk: 0xf75049,
   FallAsleep: 0x30304a,
+  Offended: 0xf75049,
 };
 
 const FORWARD = new THREE.Vector3(0, 0, 1); // the model's iris faces +Z
