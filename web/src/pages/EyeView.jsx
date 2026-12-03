@@ -5,10 +5,17 @@ import { createBus, clientId } from "../lib/bus";
 import { attachMouse, attachWebSocket, setGaze, setPressed } from "../lib/gaze";
 import { mediaKind, setMediaShown, setMediaSource } from "../lib/media";
 import { perception, touch } from "../lib/perception";
+import { noteSignals, noteTransition, peopleStore, watchPeople } from "../lib/people";
+import LayoutSetup from "../components/LayoutSetup";
+import PeopleWall from "../components/PeopleWall";
+
+const FULL = { x: 0, y: 0, w: 1, h: 1 };
 
 /**
- * The display: full-screen eye. Meant for the projector / screen.
- * Takes orders from the admin dashboard over the bus.
+ * The display, meant for the projector. The eye occupies a rectangle of the
+ * screen (set at first launch on the projector itself, reopen with L); the
+ * rest is the wall of people it has met. Takes orders from the admin
+ * dashboard over the bus. ?embed (the dashboard preview) shows the eye alone.
  */
 export default function EyeView() {
   const controls = controlsStore.use();
@@ -17,6 +24,8 @@ export default function EyeView() {
   const [wsStatus, setWsStatus] = useState("—");
   const busRef = useRef(null);
   const [mediaFile, setMediaFile] = useState(null); // { url, kind } from the dashboard
+  // First launch (no saved layout): open the projection setup.
+  const [setup, setSetup] = useState(() => !embed && !controlsStore.get().layout);
 
   // Bus: receive controls + pad gaze, announce ourselves.
   useEffect(() => {
@@ -38,6 +47,8 @@ export default function EyeView() {
       if (m.type === "behaviorForce") perception.force = m.state;
       if (m.type === "sim") Object.assign(perception.sim, m.sim);
       if (m.type === "touch") touch(m.down);
+      if (m.type === "layoutSetup" && !embed) setSetup(true);
+      if (m.type === "peopleClear") peopleStore.set({ people: [], stats: {}, currentId: null });
       if (m.type === "ping") bus.send({ type: "hello", id: clientId, role });
     });
     bus.send({ type: "hello", id: clientId, role });
@@ -123,6 +134,7 @@ export default function EyeView() {
 
   const onTelemetry = (t) => {
     setTelemetry(t);
+    if (!embed && t.behavior) noteSignals(t.behavior.signals, t.behavior.state, perception.personId);
     busRef.current?.send({
       type: "telemetry",
       id: clientId,
@@ -133,11 +145,66 @@ export default function EyeView() {
     });
   };
 
-  const onBehavior = (b) => busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
+  const onBehavior = (b) => {
+    busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
+    if (!embed) noteTransition(b, perception.personId); // the wall's tallies
+  };
+
+  // L: reopen the projection setup.
+  useEffect(() => {
+    if (embed) return;
+    const key = (e) => !/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && e.key.toLowerCase() === "l" && !e.repeat && setSetup(true);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [embed]);
+
+  // The wall: the camera server's memory of people, polled while shown.
+  const wall = !embed && controls.wall !== false && controls.behavior && controls.perception !== "sim";
+  useEffect(() => {
+    if (!wall) return;
+    return watchPeople(controls.cameraUrl, () => perception.personId);
+  }, [wall, controls.cameraUrl]);
+
+  const saveLayout = (layout) => {
+    controlsStore.set({ layout });
+    try {
+      localStorage.setItem("oeil.controls", JSON.stringify(controlsStore.get()));
+    } catch {
+      /* storage blocked: the dashboard keeps it if it is open */
+    }
+    busRef.current?.send({ type: "controlsPatch", patch: { layout } }); // the dashboard owns the controls
+    setSetup(false);
+  };
+
+  const rect = embed ? FULL : controls.layout ?? FULL;
+  const full = rect.w >= 0.999 && rect.h >= 0.999;
 
   return (
-    <main className={`relative w-screen h-screen overflow-hidden bg-background ${input === "mouse" ? "cursor-crosshair" : ""}`}>
-      <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
+    <main
+      className={`relative w-screen h-screen overflow-hidden ${full ? "bg-background" : "bg-black"} ${input === "mouse" ? "cursor-crosshair" : ""}`}
+    >
+      {wall && !full && <PeopleWall rect={rect} />}
+      <div
+        className="absolute"
+        style={{
+          left: `${rect.x * 100}%`,
+          top: `${rect.y * 100}%`,
+          width: `${rect.w * 100}%`,
+          height: `${rect.h * 100}%`,
+          // Soft edges so the eye's area melts into the black of the projection.
+          ...(full || controls.eyeFeather === false
+            ? {}
+            : {
+                maskImage:
+                  "linear-gradient(to right, transparent, #000 6%, #000 94%, transparent), linear-gradient(to bottom, transparent, #000 6%, #000 94%, transparent)",
+                maskComposite: "intersect",
+                WebkitMaskComposite: "source-in",
+              }),
+        }}
+      >
+        <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
+      </div>
+      {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
 
       {controls.debug && telemetry && (
         <aside className="absolute top-4 left-4 border border-secondary/60 bg-background/80 px-4 py-3 font-mono text-xs text-secondary space-y-0.5 pointer-events-none">

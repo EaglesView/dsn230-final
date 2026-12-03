@@ -13,13 +13,16 @@ Endpoints (default port 8787):
                                {"x": -1..1, "y": -1..1, "present": bool, "count": n, "size": 0..1,
                                 "wave": bool, "looking": bool, "phone": bool,
                                 "faces": n, "persons": n, "eyesClosed": bool, "blink": 0..1|null,
-                                "touch": bool, "cameraOk": bool}
+                                "touch": bool, "cameraOk": bool, "personId": n|null}
+                               personId = who the followed face is (people.py), null if unknown
                                touch = the Adafruit touch sensor (USB serial, touch_serial.py)
                                wave = the followed person is waving; looking = a face is
                                turned toward the camera (head pose from the face landmarks)
     http://HOST:8787/          status page with the annotated live preview
     http://HOST:8787/stream.mjpg   annotated preview (MJPEG), used by the dashboard
     http://HOST:8787/face.jpg      crop of the followed face (retina, Reveal); 204 if nobody
+    http://HOST:8787/people.json   the people met (memory only); photos at /people/{id}.jpg;
+                                   POST /people/clear forgets everyone
     http://HOST:8787/status.json
 
 Privacy: frames are processed in memory and never written to disk. The preview
@@ -42,6 +45,7 @@ from wave_detect import WaveDetector
 from object_detect import CELL_PHONE, MODEL as OBJECT_MODEL, PERSON, ObjectDetector
 import eyes_detect
 from touch_serial import TouchSerial
+import people as people_mod
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 YUNET = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
@@ -111,10 +115,11 @@ class FaceDetector:
             _, faces = self.yunet.detect(frame)
             if faces is None:
                 return []
-            return [(f[0], f[1], f[2], f[3], float(f[14]), f[4:14].reshape(5, 2)) for f in faces]
+            # + the raw row: SFace (people.py) aligns faces with it
+            return [(f[0], f[1], f[2], f[3], float(f[14]), f[4:14].reshape(5, 2), f[:15]) for f in faces]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         found = self.haar.detectMultiScale(gray, 1.15, 5, minSize=(40, 40))
-        return [(x, y, fw, fh, 1.0, None) for (x, y, fw, fh) in found]
+        return [(x, y, fw, fh, 1.0, None, None) for (x, y, fw, fh) in found]
 
 
 def head_pose(lm):
@@ -166,6 +171,11 @@ class Tracker:
             self.object_detector = ObjectDetector(score=min(args.person_score, args.phone_score))
         elif args.objects:
             print("[camera] NanoDet model missing: no person / phone detection (see README)")
+        # Memory of the people met (SFace identities, in memory only).
+        self.people = people_mod.People() if args.people and people_mod.available() else None
+        if args.people and self.people is None:
+            print("[camera] SFace model missing: no memory of people (see README)")
+        self.person_id, self.person_t = None, 0.0
         # Closed eyes (MediaPipe, optional), measured on the followed face.
         self.eyes, self.eyes_score, self.eyes_t = None, None, 0.0
         if args.eyes:
@@ -177,7 +187,7 @@ class Tracker:
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
-        if self.object_detector is not None or self.eyes is not None:
+        if self.object_detector is not None or self.eyes is not None or self.people is not None:
             threading.Thread(target=self.run_objects, daemon=True).start()
 
     def run_objects(self):
@@ -189,7 +199,7 @@ class Tracker:
                 time.sleep(0.005)
                 continue
             last = latest
-            frame, face = latest
+            frame, face, faces, target = latest
             if self.object_detector is not None:
                 found = self.object_detector.detect(frame)
                 a = self.args
@@ -200,6 +210,25 @@ class Tracker:
                 score = self.eyes.measure(frame, face) if face is not None else None
                 with self.lock:
                     self.eyes_score, self.eyes_t = score, time.time()
+            if self.people is not None:
+                self.identify(frame, faces, target)
+
+    def identify(self, frame, faces, target):
+        """Who are the faces in view (people.py)? Remembers new people and
+        keeps the followed person's id for the display. Up to 4 faces."""
+        now = time.time()
+        order = sorted(range(len(faces)), key=lambda i: -faces[i][2])[:4]
+        for i in order:
+            x, y, fw, fh, _score, lm, row = faces[i]
+            if row is None:
+                continue
+            pose = head_pose(lm)
+            quality = fw * max(0.1, 1 - abs(pose[0]) * 1.5) if pose else fw * 0.5
+            box = (x, y, fw, fh)
+            pid = self.people.observe(frame, row, box, quality, lambda b=box: self.crop_jpeg(frame, b), now)
+            if i == target and pid is not None:
+                with self.lock:
+                    self.person_id, self.person_t = pid, now
 
     def person_target(self, persons, w, h):
         """No face: follow the biggest person, aiming where the head should be.
@@ -241,8 +270,15 @@ class Tracker:
         return best
 
     def crop_face(self, frame, box, out=256):
+        """Retina (Reveal): keep the latest crop of the followed face."""
+        jpeg = self.crop_jpeg(frame, box, out)
+        if jpeg:
+            with self.lock:
+                self.face_jpeg, self.face_t = jpeg, time.time()
+
+    def crop_jpeg(self, frame, box, out=256):
         """Square crop around the face (forehead to chin, a bit of hair), mirrored
-        like a reflection when the image is. Kept in memory only."""
+        like a reflection when the image is. JPEG bytes, in memory only."""
         h, w = frame.shape[:2]
         x, y, fw, fh = box
         side = max(fw, fh) * 1.7
@@ -250,14 +286,12 @@ class Tracker:
         x0, y0 = int(max(0, cx - side / 2)), int(max(0, cy - side / 2))
         x1, y1 = int(min(w, cx + side / 2)), int(min(h, cy + side / 2))
         if x1 - x0 < 16 or y1 - y0 < 16:
-            return
+            return None
         crop = cv2.resize(frame[y0:y1, x0:x1], (out, out), interpolation=cv2.INTER_CUBIC)
         if self.args.mirror:
             crop = cv2.flip(crop, 1)
         ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        if ok:
-            with self.lock:
-                self.face_jpeg, self.face_t = buf.tobytes(), time.time()
+        return buf.tobytes() if ok else None
 
     def facing(self, pose):
         yaw, pitch = pose
@@ -302,7 +336,8 @@ class Tracker:
             poses = [head_pose(f[5]) for f in faces]
             pick = self.choose(faces, w, h, poses)
             # Hand the frame (and the followed face) to the detection thread.
-            self.latest = (frame, pick[3] if pick is not None else None)
+            target = next((i for i, f in enumerate(faces) if pick is not None and tuple(f[:4]) == tuple(pick[3])), -1)
+            self.latest = (frame, pick[3] if pick is not None else None, faces, target)
             with self.lock:
                 eyes_score = self.eyes_score if now - self.eyes_t < 0.5 else None
             eyes_closed = pick is not None and eyes_score is not None and eyes_score >= self.args.eyes_closed
@@ -340,6 +375,7 @@ class Tracker:
                     "looking": bool(looking),
                     "eyesClosed": bool(eyes_closed),
                     "cameraOk": True,
+                    "personId": self.person_id if now - self.person_t < 1.0 else None,
                     "blink": round(float(eyes_score), 2) if eyes_score is not None else None,
                 }
             # Retina (Reveal): a crop of the followed face, only while the eye asks.
@@ -365,7 +401,7 @@ class Tracker:
             cv2.rectangle(frame, (int(x), int(y)), (int(x + ow), int(y + oh)), col, 3 if phone else 1)
             cv2.putText(frame, f"{'PHONE' if phone else 'person'} {score:.2f}", (int(x) + 3, int(y + oh) - 6),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
-        for i, (x, y, fw, fh, score, lm) in enumerate(faces):
+        for i, (x, y, fw, fh, score, lm, *_) in enumerate(faces):
             pose = self.poses[i] if i < len(self.poses) else None
             look = pose is not None and self.facing(pose)
             col = (131, 237, 29) if look else (255, 246, 94)
@@ -445,6 +481,26 @@ def make_app(tracker, rate):
             return web.Response(status=204, headers=headers)
         return web.Response(body=jpeg, content_type="image/jpeg", headers=headers)
 
+    cors = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
+
+    async def people_list(_request):
+        """The people met (metadata). Photos: /people/{id}.jpg. Memory only."""
+        rows = tracker.people.listing() if tracker.people else []
+        return web.json_response({"enabled": tracker.people is not None, "people": rows}, headers=cors)
+
+    async def people_photo(request):
+        pid = int(request.match_info["pid"])
+        jpeg = tracker.people.photo(pid) if tracker.people else None
+        if jpeg is None:
+            return web.Response(status=404, headers=cors)
+        return web.Response(body=jpeg, content_type="image/jpeg", headers=cors)
+
+    async def people_clear(_request):
+        if tracker.people:
+            tracker.people.clear()
+        print("[people] memory cleared")
+        return web.json_response({"ok": True}, headers=cors)
+
     async def stream(request):
         resp = web.StreamResponse(headers={
             "Content-Type": "multipart/x-mixed-replace; boundary=frame",
@@ -486,6 +542,9 @@ def make_app(tracker, rate):
     app.router.add_get("/status.json", status)
     app.router.add_get("/stream.mjpg", stream)
     app.router.add_get("/face.jpg", face)
+    app.router.add_get("/people.json", people_list)
+    app.router.add_get(r"/people/{pid:\d+}.jpg", people_photo)
+    app.router.add_post("/people/clear", people_clear)
     app.cleanup_ctx.append(broadcast)
     return app
 
@@ -518,6 +577,8 @@ def main():
     p.add_argument("--touch-port", default="auto",
                    help="touch sensor serial port: auto (first Adafruit board), none, COM3, /dev/ttyACM0...")
     p.add_argument("--touch-baud", type=int, default=115200)
+    p.add_argument("--no-people", dest="people", action="store_false",
+                   help="don't remember the people met (SFace identities)")
     p.add_argument("--smoothing", type=float, default=10, help="1/s, higher = snappier")
     p.add_argument("--stickiness", type=float, default=1.6, help="bonus for the person already followed")
     p.add_argument("--gain-x", type=float, default=1.0)

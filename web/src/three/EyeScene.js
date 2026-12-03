@@ -241,8 +241,13 @@ export class EyeScene {
     const aspect = width / height;
     this.camera.aspect = aspect;
     // Keep the whole eye in frame on portrait screens.
+    // Far enough to show the whole eye opening (~2.9 units wide with the
+    // lids) whatever the area's shape: a tall, narrow projection area would
+    // otherwise crop the corners of the eye.
     const d = this.viewDistance;
-    this.camera.position.z = aspect < 1 ? d / aspect : d;
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const fitWidth = this.handles.lids ? 2.9 / (2 * halfTan * aspect) : aspect < 1 ? d / aspect : d;
+    this.camera.position.z = Math.max(d, fitWidth);
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height, false);

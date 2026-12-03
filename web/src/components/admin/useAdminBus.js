@@ -50,6 +50,8 @@ export function useAdminBus() {
         setTransitions((t) => [{ state: m.state, prev: m.prev, at: m.at }, ...t].slice(0, 40));
         if (m.prev) log(`[COMPORTEMENT] ${m.prev} → ${m.state}`, m.state === "Offline" ? "warn" : "ok");
       }
+      // The display changed a control itself (projection setup): adopt it.
+      if (m.type === "controlsPatch" && m.patch) controlsStore.set(m.patch);
       if (m.type === "bye") {
         if (knownRef.current.delete(m.id)) log(`Affichage déconnecté: ${m.id}`, "warn");
         setDisplays((d) => {
@@ -94,6 +96,8 @@ export function useAdminBus() {
   const sendForce = (state) => busRef.current?.send({ type: "behaviorForce", state });
   const sendSim = (sim) => busRef.current?.send({ type: "sim", sim });
   const sendTouch = (down) => busRef.current?.send({ type: "touch", down });
+  const sendLayoutSetup = () => busRef.current?.send({ type: "layoutSetup" });
+  const sendPeopleClear = () => busRef.current?.send({ type: "peopleClear" });
   const list = Object.values(displays);
   const main = list.find((d) => d.id === primaryRef.current) ?? list.find((d) => d.role === "display") ?? list[0];
   return {
@@ -108,5 +112,7 @@ export function useAdminBus() {
     sendForce,
     sendSim,
     sendTouch,
+    sendLayoutSetup,
+    sendPeopleClear,
   };
 }
