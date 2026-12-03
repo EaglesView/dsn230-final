@@ -46,8 +46,10 @@ class ObjectDetector:
         canvas[:nh, :nw] = cv2.resize(frame, (nw, nh), interpolation=cv2.INTER_AREA)
         return canvas, k
 
-    def detect(self, frame, classes=(PERSON, CELL_PHONE)):
-        """List of (class_id, score, x, y, w, h) in frame pixels."""
+    def detect(self, frame, classes=(PERSON, CELL_PHONE), score=None):
+        """List of (class_id, score, x, y, w, h) in frame pixels. score:
+        confidence threshold for this call (default: the constructor's)."""
+        thr = self.score if score is None else score
         img, k = self.letterbox(frame)
         if self.rgb:
             img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
@@ -66,7 +68,7 @@ class ObjectDetector:
             dist = ((e / e.sum(axis=1, keepdims=True)) @ self.project).reshape(-1, 4) * s
             cid = cls.argmax(axis=1)
             conf = cls[np.arange(len(cid)), cid]
-            keep = (conf >= self.score) & np.isin(cid, classes)
+            keep = (conf >= thr) & np.isin(cid, classes)
             if not keep.any():
                 continue
             a, d = anchors[keep], dist[keep]
@@ -78,7 +80,7 @@ class ObjectDetector:
         if not boxes:
             return []
         out = []
-        for i in np.array(cv2.dnn.NMSBoxes(boxes, scores, self.score, self.iou)).reshape(-1):
+        for i in np.array(cv2.dnn.NMSBoxes(boxes, scores, thr, self.iou)).reshape(-1):
             x, y, w, h = (v / k for v in boxes[i])
             out.append((int(ids[i]), float(scores[i]), x, y, w, h))
         return out
