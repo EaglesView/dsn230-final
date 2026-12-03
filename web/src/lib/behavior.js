@@ -44,6 +44,7 @@ export const TUNING = {
   // signals (createSignals)
   presentOnMs: 300, // seen this long -> present
   presentOffMs: 2500, // unseen this long -> gone (bridges detection drop-outs)
+  minSize: 0.04, // range: smaller (farther) people are ignored completely (raise = must come closer)
   nearSize: 0.12, // target size (0..1 of frame width) that counts as "approached"
   nearOnMs: 400,
   nearOffMs: 1500,
@@ -315,7 +316,9 @@ export function createSignals(t = TUNING) {
     },
     read(now) {
       const cameraOk = now - lastFrame <= t.cameraStaleMs;
-      const r = cameraOk ? raw : { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
+      let r = cameraOk ? raw : { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
+      // Out of range (too far): as if nobody were there. A phone still counts.
+      if (r.present && r.size < t.minSize) r = { present: false, size: 0, looking: false, phone: r.phone, eyesClosed: false };
       const p = present.update(r.present, now);
       // Size hysteresis: once near, stay near down to 80% of the threshold.
       const nearRaw = r.present && r.size >= (near.value ? t.nearSize * 0.8 : t.nearSize);

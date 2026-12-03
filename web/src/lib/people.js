@@ -73,16 +73,26 @@ export function watchPeople(wsUrl, getCurrentId) {
   const http = (wsUrl ?? "").replace(/^ws(s?):/, "http$1:").replace(/\/$/, "");
   let stopped = false;
   let timer;
+  let last = "";
+  // ~3 times a second: a new person shows up within ~0.3 s and the time spent
+  // ticks live. Localhost and a small list: cheap. Re-render only on change.
   const tick = async () => {
     try {
       const r = await fetch(`${http}/people.json`, { cache: "no-store" });
-      const d = await r.json();
-      if (!stopped) peopleStore.set({ enabled: !!d.enabled, people: d.people ?? [], error: null, base: http });
+      const text = await r.text();
+      if (!stopped && text !== last) {
+        last = text;
+        const d = JSON.parse(text);
+        peopleStore.set({ enabled: !!d.enabled, people: d.people ?? [], error: null, base: http });
+      }
     } catch {
-      if (!stopped) peopleStore.set({ error: "serveur caméra injoignable" });
+      if (!stopped && peopleStore.get().error == null) peopleStore.set({ error: "serveur caméra injoignable" });
     }
-    if (!stopped) peopleStore.set({ currentId: getCurrentId() });
-    if (!stopped) timer = setTimeout(tick, 1000);
+    if (!stopped) {
+      const id = getCurrentId();
+      if (id !== peopleStore.get().currentId) peopleStore.set({ currentId: id });
+      timer = setTimeout(tick, 300);
+    }
   };
   tick();
   return () => {

@@ -8,6 +8,7 @@ export const DEFAULT_CONTROLS = {
   layout: null, // eye's area on the projection {x, y, w, h} in 0..1; null = not set yet (setup at launch)
   wall: true, // the people met, around the eye
   eyeFeather: true, // soft edges on the eye's area
+  noPhone: true, // "NO PHONE" in many languages over the projection while a phone is out
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera
   wsUrl: "ws://localhost:8787",
