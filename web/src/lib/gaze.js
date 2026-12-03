@@ -72,7 +72,9 @@ export function attachWebSocket(url, onStatus = () => {}) {
         if (typeof d.wave === "boolean") gaze.waving = d.wave; // camera: followed person waves
         // Behavior machine: camera frames ({present, size, looking, phone}) and
         // the touch sensor ({touch: bool}, forwarded from USB serial).
-        if (typeof d.present === "boolean") cameraFrame(d);
+        // cameraOk false = the server is up but its camera is gone: no frame
+        // (the eye goes Offline), but the touch sensor still counts.
+        if (typeof d.present === "boolean" && d.cameraOk !== false) cameraFrame(d);
         else if (typeof d.touch === "boolean") touch(d.touch);
         const [x, y] = Array.isArray(d.gaze) ? d.gaze : [d.x, d.y];
         if (Number.isFinite(x) && Number.isFinite(y)) setGaze(x, y);

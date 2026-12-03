@@ -12,7 +12,9 @@ Endpoints (default port 8787):
     ws://HOST:8787/            gaze stream, ~30 Hz:
                                {"x": -1..1, "y": -1..1, "present": bool, "count": n, "size": 0..1,
                                 "wave": bool, "looking": bool, "phone": bool,
-                                "faces": n, "persons": n, "eyesClosed": bool, "blink": 0..1|null}
+                                "faces": n, "persons": n, "eyesClosed": bool, "blink": 0..1|null,
+                                "touch": bool, "cameraOk": bool}
+                               touch = the Adafruit touch sensor (USB serial, touch_serial.py)
                                wave = the followed person is waving; looking = a face is
                                turned toward the camera (head pose from the face landmarks)
     http://HOST:8787/          status page with the annotated live preview
@@ -28,6 +30,7 @@ import asyncio
 import glob
 import json
 import os
+import sys
 import threading
 import time
 
@@ -38,13 +41,29 @@ from aiohttp import WSMsgType, web
 from wave_detect import WaveDetector
 from object_detect import CELL_PHONE, MODEL as OBJECT_MODEL, PERSON, ObjectDetector
 import eyes_detect
+from touch_serial import TouchSerial
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 YUNET = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
 
 
 # ------------------------------------------------------------------ cameras
+WINDOWS = sys.platform.startswith("win")
+
+
 def list_cameras():
+    """[(camera, name)] — /dev/videoN on Linux (named), indices elsewhere."""
+    if WINDOWS or sys.platform == "darwin":
+        # No portable way to name cameras without extra packages: probe the
+        # first indices. Windows: DirectShow (opens faster than the default).
+        cams = []
+        for i in range(6):
+            cap = cv2.VideoCapture(i, cv2.CAP_DSHOW) if WINDOWS else cv2.VideoCapture(i)
+            if cap.isOpened():
+                w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                cams.append((i, f"camera {i} ({w}x{h})"))
+            cap.release()
+        return cams
     cams = []
     for dev in sorted(glob.glob("/sys/class/video4linux/video*")):
         try:
@@ -61,6 +80,10 @@ def pick_camera(arg):
     if arg != "auto":
         return int(arg) if arg.isdigit() else arg
     cams = list_cameras()
+    if WINDOWS or sys.platform == "darwin":
+        # Unnamed: on a laptop, camera 0 is the built-in one and a USB camera
+        # comes after it. On a desktop with only the USB camera, it is 0.
+        return cams[-1][0] if cams else 0
     external = [c for c in cams if "integrated" not in c[1].lower()]
     return (external or cams or [(0, "default")])[0][0]
 
@@ -124,6 +147,10 @@ class Tracker:
         self.running = True
         self.camera = pick_camera(args.camera)
         self.detector = FaceDetector(args.min_score)
+        # Touch sensor (Adafruit over USB serial), sent with every message.
+        self.touch = TouchSerial(args.touch_port, args.touch_baud) if args.touch_port != "none" else TouchSerial("none")
+        if args.touch_port != "none":
+            self.touch.start()
         self.target = None  # (cx, cy, w) in 0..1 of the followed face
         self.last_seen = 0.0
         self.smooth = np.array([0.0, 0.0])
@@ -182,7 +209,12 @@ class Tracker:
         return ((x + pw / 2) / w, (y + ph * 0.1) / h, pw / w * 0.3)
 
     def open(self):
-        cap = cv2.VideoCapture(self.camera, cv2.CAP_V4L2) if isinstance(self.camera, str) else cv2.VideoCapture(self.camera)
+        if isinstance(self.camera, str):
+            cap = cv2.VideoCapture(self.camera, cv2.CAP_V4L2)  # /dev/videoN (Linux)
+        elif WINDOWS:
+            cap = cv2.VideoCapture(self.camera, cv2.CAP_DSHOW)
+        else:
+            cap = cv2.VideoCapture(self.camera)
         cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.args.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.args.height)
@@ -244,6 +276,11 @@ class Tracker:
         while self.running:
             ok, frame = cap.read() if cap.isOpened() else (False, None)
             if not ok:
+                # Don't keep sending the last "someone is present": say the
+                # camera is gone, so the eye goes Offline instead of staring.
+                with self.lock:
+                    self.state = {**self.state, "present": False, "count": 0, "faces": 0, "persons": 0,
+                                  "phone": False, "looking": False, "eyesClosed": False, "cameraOk": False}
                 if not warned:
                     print(f"[camera] can't read {self.camera}: missing, or in use by another program "
                           "(another camera server? a video call?). Retrying every 2 s; --list shows cameras.")
@@ -302,6 +339,7 @@ class Tracker:
                     "wave": bool(waving),
                     "looking": bool(looking),
                     "eyesClosed": bool(eyes_closed),
+                    "cameraOk": True,
                     "blink": round(float(eyes_score), 2) if eyes_score is not None else None,
                 }
             # Retina (Reveal): a crop of the followed face, only while the eye asks.
@@ -392,7 +430,8 @@ def make_app(tracker, rate):
     async def status(_request):
         with tracker.lock:
             body = {**tracker.state, "fps": round(tracker.fps, 1), "camera": str(tracker.camera),
-                    "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else ""), "clients": len(clients)}
+                    "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else ""), "clients": len(clients),
+                    "touch": tracker.touch.down, "touchSensor": tracker.touch.status()}
         return web.json_response(body, headers={"Access-Control-Allow-Origin": "*"})
 
     async def face(_request):
@@ -431,7 +470,7 @@ def make_app(tracker, rate):
         async def loop():
             while True:
                 with tracker.lock:
-                    msg = json.dumps(tracker.state)
+                    msg = json.dumps({**tracker.state, "touch": tracker.touch.down})
                 for ws in list(clients):
                     try:
                         await ws.send_str(msg)
@@ -476,6 +515,9 @@ def main():
                    help="blink score (0 open .. 1 shut) from which the eyes count as closed")
     p.add_argument("--look-bonus", type=float, default=2.0,
                    help="weight of a face looking at the eye when choosing whom to follow")
+    p.add_argument("--touch-port", default="auto",
+                   help="touch sensor serial port: auto (first Adafruit board), none, COM3, /dev/ttyACM0...")
+    p.add_argument("--touch-baud", type=int, default=115200)
     p.add_argument("--smoothing", type=float, default=10, help="1/s, higher = snappier")
     p.add_argument("--stickiness", type=float, default=1.6, help="bonus for the person already followed")
     p.add_argument("--gain-x", type=float, default=1.0)
@@ -487,8 +529,12 @@ def main():
     args = p.parse_args()
 
     if args.list:
-        for dev, name in list_cameras():
+        cams = list_cameras()
+        for dev, name in cams:
             print(f"{dev}\t{name}")
+        if not cams:
+            print("no camera found")
+        print(f"auto picks: {pick_camera('auto')}")
         return
 
     tracker = Tracker(args)
