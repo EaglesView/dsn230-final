@@ -14,10 +14,22 @@ basse résolution et peu d'images/s. Le PC fait 18–20 images/s en 640×480 san
 
 ## Installation (une fois)
 
+Linux / macOS:
+
 ```bash
 python3 -m venv tools/camera/.venv
 tools/camera/.venv/bin/pip install -r tools/camera/requirements.txt
 ```
+
+Windows (PowerShell, Python 3.10+):
+
+```powershell
+py -m venv tools\camera\.venv
+tools\camera\.venv\Scripts\pip install -r tools\camera\requirements.txt
+```
+
+Optionnel, détection des yeux fermés (MediaPipe): voir `requirements-eyes.txt` (même chose
+avec `Scripts\pip` sur Windows).
 
 Les modèles sont dans le dépôt (OpenCV Zoo):
 
@@ -31,13 +43,22 @@ Les modèles sont dans le dépôt (OpenCV Zoo):
 
 ## Lancer
 
+Partout (Linux, macOS, Windows), depuis `web/`:
+
 ```bash
-tools/camera/.venv/bin/python tools/camera/server.py          # ou: cd web && npm run camera
-tools/camera/.venv/bin/python tools/camera/server.py --list   # lister les caméras
+npm run camera                     # trouve le Python de .venv tout seul
+npm run camera -- --list           # lister les caméras (et celle choisie)
+npm run camera -- --camera 1       # forcer une caméra
 ```
 
-- La caméra USB est choisie automatiquement (la première qui n'est pas « Integrated »),
-  sinon `--camera /dev/video2`.
+- Linux: la caméra USB est choisie automatiquement (la première qui n'est pas
+  « Integrated »), sinon `--camera /dev/video2`.
+- Windows / macOS: les caméras n'ont pas de nom accessible; le serveur essaie les numéros
+  0 à 5 et prend le **dernier** trouvé (sur un portable, 0 est la webcam intégrée et la
+  caméra USB vient après; sur un PC de bureau avec seulement la caméra USB, c'est 0).
+  Vérifier avec `--list`, forcer avec `--camera N`. Windows ouvre la caméra en DirectShow.
+- Si la caméra est débranchée, le serveur l'annonce (`cameraOk: false`): l'oeil passe en
+  **Hors ligne** au lieu de rester figé sur la dernière image, et reprend quand elle revient.
 - Aperçu annoté: http://localhost:8787/ — flux pour l'oeil: `ws://localhost:8787`.
 - Dans l'admin, panneau **Comportement**: perception **Caméra** (par défaut). L'oeil se
   connecte au serveur tout seul. Pour vérifier en direct: `cd web && npm run fsm:camera`
@@ -59,6 +80,15 @@ tools/camera/.venv/bin/python tools/camera/server.py --list   # lister les camé
 **Révélation** (le visage dans la pupille). L'oeil le demande ~10 fois/s pendant qu'on le
 fixe; le serveur ne recadre que pendant ces demandes. La personne qui **regarde** l'oeil
 est suivie en priorité (`--look-bonus`), c'est donc son visage qui apparaît.
+
+## Capteur de toucher (Adafruit, USB)
+
+Le serveur lit aussi le capteur de toucher sur le port série USB (`touch_serial.py`,
+`pyserial`) et ajoute `"touch": true/false` à chaque message; l'oeil fait alors Sursaut /
+Bouderie. La carte doit écrire une ligne par changement: `1` touché, `0` relâché (aussi
+acceptés: `T1`/`T0`, `down`/`up`). Port trouvé tout seul (carte Adafruit, vendeur USB
+0x239A), sinon `--touch-port COM3` (Windows) ou `/dev/ttyACM0` (Linux); `none` pour
+désactiver. État: `status.json` → `touch`, `touchSensor`.
 
 ## Réglages utiles
 
