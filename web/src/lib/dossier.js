@@ -54,3 +54,42 @@ export function dossier(person, stats = {}) {
   const sentence = facts.join(", ");
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}. ${verdict}`;
 }
+
+/** Short duration for the cards: 42s, 2m10. */
+export function formatShort(s) {
+  s = Math.round(s);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r ? `${m}m${String(r).padStart(2, "0")}` : `${m}m`;
+}
+
+/**
+ * Terse, technical read-out for a card: facts (each good or bad) and a
+ * one-word verdict. `good` decides the card's color (green / red).
+ */
+export function assessment(person, stats = {}) {
+  const st = { reveals: 0, longestStare: 0, lostContest: 0, inspected: 0, touches: 0, sulked: 0, phones: 0, eyesClosed: 0, ...stats };
+  const facts = [];
+  if (st.reveals) facts.push({ label: `REGARD ${formatShort(st.longestStare || 0)}`, good: true });
+  if (st.lostContest) facts.push({ label: "A CLIGNÉ", good: true });
+  if (st.eyesClosed) facts.push({ label: `YEUX FERMÉS ×${st.eyesClosed}`, good: true });
+  if (person.visits >= 2) facts.push({ label: `RETOUR ×${person.visits}`, good: true });
+  if (st.touches) facts.push({ label: `CONTACT ×${st.touches}`, good: false });
+  if (st.phones) facts.push({ label: `TÉLÉPHONE ×${st.phones}`, good: false });
+  if (st.inspected) facts.push({ label: "DOS TOURNÉ", good: false });
+  if (!facts.length && person.seconds < 8) facts.push({ label: `PASSAGE ${formatShort(person.seconds)}`, good: false });
+
+  const score = facts.reduce((n, f) => n + (f.good ? 1 : -1), 0) - (st.touches >= 3 || st.sulked ? 2 : 0);
+  let verdict;
+  if (st.sulked || st.touches >= 3) verdict = "INTRUSIF";
+  else if (st.phones) verdict = "MÉFIANCE";
+  else if (st.touches) verdict = "CONTACT NON SOLLICITÉ";
+  else if (st.lostContest) verdict = "VAINCU";
+  else if (st.reveals) verdict = "FASCINANT";
+  else if (person.visits >= 3) verdict = "FIDÈLE";
+  else if (st.inspected) verdict = "DISTRAIT";
+  else if (person.seconds < 8) verdict = "PASSANT";
+  else verdict = "NEUTRE";
+  return { facts, verdict, good: score >= 0 };
+}

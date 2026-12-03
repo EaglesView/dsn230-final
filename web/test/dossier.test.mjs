@@ -31,3 +31,22 @@ test("same person, same verdict (deterministic)", () => {
   assert.equal(dossier(p, {}), dossier(p, {}));
   assert.match(dossier(p, {}), /revenu 3 fois/i);
 });
+
+import { assessment, formatShort } from "../src/lib/dossier.js";
+
+test("short durations", () => {
+  assert.equal(formatShort(9), "9s");
+  assert.equal(formatShort(130), "2m10");
+  assert.equal(formatShort(120), "2m");
+});
+
+test("assessment: good and bad people", () => {
+  const starer = assessment({ id: 1, seconds: 40, visits: 2 }, { reveals: 1, longestStare: 14 });
+  assert.equal(starer.good, true);
+  assert.equal(starer.verdict, "FASCINANT");
+  assert.deepEqual(starer.facts.map((f) => f.label), ["REGARD 14s", "RETOUR ×2"]);
+  const toucher = assessment({ id: 2, seconds: 20, visits: 1 }, { touches: 3, sulked: 1 });
+  assert.equal(toucher.good, false);
+  assert.equal(toucher.verdict, "INTRUSIF");
+  assert.equal(assessment({ id: 3, seconds: 4, visits: 1 }).good, false); // just passed by
+});
