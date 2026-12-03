@@ -81,6 +81,19 @@ npm run camera -- --camera 1       # forcer une caméra
 fixe; le serveur ne recadre que pendant ces demandes. La personne qui **regarde** l'oeil
 est suivie en priorité (`--look-bonus`), c'est donc son visage qui apparaît.
 
+## Mémoire des personnes rencontrées
+
+Le serveur reconnaît les visages (`people.py`, modèle SFace d'OpenCV Zoo,
+`models/face_recognition_sface_2021dec.onnx`): une personne qui revient est la même. Un
+visage inconnu devient une nouvelle personne après ~1 s de vue nette (assez grand, de face),
+pour éviter les fantômes. Pour chacune: la meilleure photo, l'heure de la rencontre, le temps
+passé, le nombre de visites (retour après 30 s d'absence). L'affichage y ajoute ce qu'elle a
+fait (fixé l'oeil, touché, téléphone...) et en fait les fiches du mur autour de l'oeil.
+
+- `GET /people.json`, `GET /people/{id}.jpg`, `POST /people/clear` (oublier tout le monde).
+- **En mémoire seulement**: rien n'est écrit sur le disque; arrêter le serveur oublie tout.
+  Prévoir un avis près de l'installation. `--no-people` désactive la mémoire.
+
 ## Capteur de toucher (Adafruit, USB)
 
 Le serveur lit aussi le capteur de toucher sur le port série USB (`touch_serial.py`,

@@ -11,6 +11,7 @@ import LogPanel from "../components/admin/LogPanel";
 import ComponentLab from "../components/admin/ComponentLab";
 import MediaPanel from "../components/admin/MediaPanel";
 import CameraPanel from "../components/admin/CameraPanel";
+import ProjectionPanel from "../components/admin/ProjectionPanel";
 import { useAdminBus } from "../components/admin/useAdminBus";
 import { ToastProvider, useToast } from "../components/ui/Toast";
 import { Dialog, useDialog } from "../components/ui/Dialog";
@@ -39,7 +40,7 @@ function useActiveSection() {
 
 function Dashboard() {
   const controls = controlsStore.use();
-  const { displays, history, behavior, transitions, sendGaze, sendPress, sendMedia, sendMediaFile, sendForce, sendSim, sendTouch } =
+  const { displays, history, behavior, transitions, sendGaze, sendPress, sendMedia, sendMediaFile, sendForce, sendSim, sendTouch, sendLayoutSetup, sendPeopleClear } =
     useAdminBus();
   // What the header / overview call "the state": the behavior state when the eye runs on its own.
   const stateLabel = controls.behavior ? BEHAVIOR_INFO[behavior?.state]?.fr ?? "—" : controls.fsm;
@@ -84,6 +85,7 @@ function Dashboard() {
               sendTouch={sendTouch}
             />
             {!controls.behavior && <FsmPanel fsm={controls.fsm} fire={fire} force={force} />}
+            <ProjectionPanel controls={controls} update={update} sendLayoutSetup={sendLayoutSetup} sendPeopleClear={sendPeopleClear} />
             <TrackingPanel controls={controls} update={update} sendGaze={sendGaze} sendPress={sendPress} />
             <RenderPanel controls={controls} update={update} />
             <MediaPanel controls={controls} update={update} sendMedia={sendMedia} sendMediaFile={sendMediaFile} />

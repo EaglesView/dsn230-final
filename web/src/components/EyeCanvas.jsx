@@ -73,7 +73,12 @@ function EyeCanvasInner({ controls, onTelemetry, onBehavior, className = "relati
           frames++;
           // Every behavior transition, right away (telemetry is only 2 Hz).
           if (eye.signals && eye.machine.state !== lastState) {
-            behaviorRef.current?.({ state: eye.machine.state, prev: lastState, at: Date.now() });
+            behaviorRef.current?.({
+              state: eye.machine.state,
+              prev: lastState,
+              at: Date.now(),
+              eyesClosed: !!eye.signals.eyesClosed,
+            });
             lastState = eye.machine.state;
           }
           if (now - fpsStart >= 500) {

@@ -16,10 +16,12 @@ export const perception = {
   source: "sim", // "camera" | "sim"
   sim: { present: false, looking: false, phone: false, eyesClosed: false },
   force: null, // a state name set by the dashboard; the display jumps to it next frame
+  personId: null, // who the followed face is (camera server's memory of people), or null
 };
 
 /** One camera message. Missing fields fall back to what the current server knows. */
 export function cameraFrame(d, now = performance.now()) {
+  perception.personId = d.personId ?? null;
   const present = !!d.present;
   perception.signals.frame(
     {

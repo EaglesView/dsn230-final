@@ -5,6 +5,9 @@ export const DEFAULT_CONTROLS = {
   behavior: true, // the eye reacts on its own (lib/behavior.js); false = old scene FSM below
   tuning: {}, // overrides of behavior TUNING (ms / ratio), set from the dashboard
   perception: "camera", // behavior mode: "camera" (tools/camera/server.py) | "sim" (keyboard / dashboard)
+  layout: null, // eye's area on the projection {x, y, w, h} in 0..1; null = not set yet (setup at launch)
+  wall: true, // the people met, around the eye
+  eyeFeather: true, // soft edges on the eye's area
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera
   wsUrl: "ws://localhost:8787",
