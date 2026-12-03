@@ -50,3 +50,10 @@ test("assessment: good and bad people", () => {
   assert.equal(toucher.verdict, "INTRUSIF");
   assert.equal(assessment({ id: 3, seconds: 4, visits: 1 }).good, false); // just passed by
 });
+
+test("middle finger: red card, INSOLENT", () => {
+  const a = assessment({ id: 4, seconds: 30, visits: 1 }, { fingers: 1, reveals: 1, longestStare: 12 });
+  assert.equal(a.verdict, "INSOLENT");
+  assert.equal(a.facts[0].label, "DOIGT D'HONNEUR");
+  assert.equal(a.good, false); // red even though they also held its gaze
+});

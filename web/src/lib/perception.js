@@ -14,7 +14,7 @@ import { createSignals } from "./behavior.js";
 export const perception = {
   signals: createSignals(),
   source: "sim", // "camera" | "sim"
-  sim: { present: false, looking: false, phone: false, eyesClosed: false },
+  sim: { present: false, looking: false, phone: false, eyesClosed: false, middleFinger: false },
   force: null, // a state name set by the dashboard; the display jumps to it next frame
   personId: null, // who the followed face is (camera server's memory of people), or null
 };
@@ -32,6 +32,7 @@ export function cameraFrame(d, now = performance.now()) {
       looking: typeof d.looking === "boolean" ? d.looking : present,
       phone: !!d.phone,
       eyesClosed: !!d.eyesClosed,
+      middleFinger: !!d.middleFinger,
     },
     now
   );
@@ -42,7 +43,14 @@ export function cameraFrame(d, now = performance.now()) {
 export function simFrame(now = performance.now()) {
   const s = perception.sim;
   perception.signals.frame(
-    { present: s.present, size: s.present ? 0.3 : 0, looking: s.looking, phone: s.phone, eyesClosed: s.eyesClosed },
+    {
+      present: s.present,
+      size: s.present ? 0.3 : 0,
+      looking: s.looking,
+      phone: s.phone,
+      eyesClosed: s.eyesClosed,
+      middleFinger: s.middleFinger,
+    },
     now
   );
 }

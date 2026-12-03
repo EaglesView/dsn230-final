@@ -94,6 +94,7 @@ export default function EyeView() {
       if (k === "2") sim.looking = !sim.looking;
       if (k === "p") sim.phone = !sim.phone;
       if (k === "e") sim.eyesClosed = !sim.eyesClosed;
+      if (k === "m") sim.middleFinger = !sim.middleFinger;
       if (k === "t") touch(true);
     };
     const up = (e) => e.key.toLowerCase() === "t" && touch(false);
@@ -227,7 +228,7 @@ export default function EyeView() {
                   .join(" ") || "—"}
               </p>
               <p>
-                SIMUL.   {perception.source === "sim" ? "1 présent · 2 regarde · E yeux fermés · P tél. · T toucher" : "caméra · T toucher"}
+                SIMUL.   {perception.source === "sim" ? "1 présent · 2 regarde · E yeux fermés · M doigt · P tél. · T toucher" : "caméra · T toucher"}
               </p>
             </>
           ) : (

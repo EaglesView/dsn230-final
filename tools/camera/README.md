@@ -94,6 +94,15 @@ fait (fixé l'oeil, touché, téléphone...) et en fait les fiches du mur autour
 - **En mémoire seulement**: rien n'est écrit sur le disque; arrêter le serveur oublie tout.
   Prévoir un avis près de l'installation. `--no-people` désactive la mémoire.
 
+## Doigt d'honneur
+
+`hands_detect.py` (MediaPipe Hand Landmarker, `models/hand_landmarker.task`) cherche les
+mains dans le haut du corps de chaque personne (agrandi, pour voir plus loin, ~2–3 m) et
+reconnaît le geste: majeur tendu, index, annulaire et auriculaire repliés. Champ
+`middleFinger` dans chaque message; l'oeil doit le voir 0,5 s pour réagir (« Offensé »:
+regard noir, se détourne 4 s). Même dépendance optionnelle que les yeux fermés
+(`requirements-eyes.txt`); `--no-hands` désactive. L'aperçu dessine les mains (rouge = geste).
+
 ## Capteur de toucher (Adafruit, USB)
 
 Le serveur lit aussi le capteur de toucher sur le port série USB (`touch_serial.py`,

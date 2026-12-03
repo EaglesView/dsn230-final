@@ -38,6 +38,7 @@ export const STATES = [
   "Flinch", // touched: abrupt close + blinks
   "Sulk", // touched again and again: shuts and turns away for a while
   "FallAsleep", // the person left: lingers where they were, then closes
+  "Offended", // shown a middle finger: cold glare, looks away
 ];
 
 export const TUNING = {
@@ -77,6 +78,10 @@ export const TUNING = {
   peekMs: 1200,
   maxHideMs: 45000, // same phone still there after this -> ignore it (phone on a table)
   fallAsleepMs: 3000,
+  offendedMs: 4000, // glares and looks away this long
+  offendedCooldownMs: 3000, // then ignores the finger this long (no loop while it's held)
+  fingerOnMs: 500, // a middle finger must be held this long (no false alarm from a passing hand)
+  fingerOffMs: 300,
 };
 
 export function initialMachine(now) {
@@ -89,6 +94,7 @@ export function initialMachine(now) {
     lookSince: null, // stare start (Follow)
     awaySince: null, // look lost since (Follow)
     cooldownUntil: 0, // no Inspect before this
+    offendedUntil: 0, // no new Offended before this
     hideStart: null, // start of the current phone episode
     phoneIgnored: false,
     sulkStart: null,
@@ -202,6 +208,9 @@ export function step(m, s, now, t = TUNING) {
   // 3. Awake states: a phone shuts the eye.
   if (phone) return hide();
 
+  // A middle finger: offended (glares, looks away), from any awake state.
+  if (s.middleFinger && n.state !== "Offended" && now >= n.offendedUntil) return go("Offended");
+
   switch (n.state) {
     case "Waking":
       if (age < t.wakeMs) return n;
@@ -240,6 +249,11 @@ export function step(m, s, now, t = TUNING) {
     case "SnapBack":
       if (age < t.snapBackMs) return n;
       n.cooldownUntil = now + t.inspectCooldownMs;
+      return s.present ? follow() : go("FallAsleep");
+
+    case "Offended":
+      if (age < t.offendedMs) return n;
+      n.offendedUntil = now + t.offendedCooldownMs;
       return s.present ? follow() : go("FallAsleep");
 
     case "Reveal":
@@ -292,7 +306,8 @@ export function createSignals(t = TUNING) {
   const phone = new Debounce(t.phoneOnMs, t.phoneOffMs);
   const seen = new Debounce(0, 400); // in view right now (bridges single missed frames only)
   const eyesClosed = new Debounce(t.eyesClosedOnMs, t.eyesClosedOffMs);
-  let raw = { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
+  const finger = new Debounce(t.fingerOnMs, t.fingerOffMs);
+  let raw = { present: false, size: 0, looking: false, phone: false, eyesClosed: false, middleFinger: false };
   let lastFrame = -Infinity;
   let touchSeq = 0;
   let touchDown = null; // time the current touch started
@@ -318,11 +333,12 @@ export function createSignals(t = TUNING) {
       const cameraOk = now - lastFrame <= t.cameraStaleMs;
       let r = cameraOk ? raw : { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
       // Out of range (too far): as if nobody were there. A phone still counts.
-      if (r.present && r.size < t.minSize) r = { present: false, size: 0, looking: false, phone: r.phone, eyesClosed: false };
+      if (r.present && r.size < t.minSize) r = { present: false, size: 0, looking: false, phone: r.phone, eyesClosed: false, middleFinger: false };
       const p = present.update(r.present, now);
       // Size hysteresis: once near, stay near down to 80% of the threshold.
       const nearRaw = r.present && r.size >= (near.value ? t.nearSize * 0.8 : t.nearSize);
       const shut = eyesClosed.update(r.present && r.eyesClosed, now);
+      const fing = finger.update(r.present && r.middleFinger, now); // always updated (no short-circuit)
       // Looking = head toward the eye AND eyes open: closed eyes see nothing.
       const l = looking.update(r.present && r.looking, now) && !shut;
       if (touchDown !== null && now - touchDown > t.touchStuckMs) touchStuck = true;
@@ -333,6 +349,7 @@ export function createSignals(t = TUNING) {
         looking: p && l,
         seen: seen.update(r.present, now),
         eyesClosed: p && shut,
+        middleFinger: p && fing,
         phone: phone.update(r.phone, now),
         touchSeq,
         touchStuck,

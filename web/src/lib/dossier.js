@@ -35,6 +35,7 @@ export function dossier(person, stats = {}) {
   if (st.touches >= 3 || st.sulked > 0) facts.push(`m'a touché ${st.touches} fois`);
   else if (st.touches > 0) facts.push(st.touches === 1 ? "m'a touché" : `m'a touché ${st.touches} fois`);
   if (st.phones > 0) facts.push(st.phones === 1 ? "a sorti un téléphone" : `a sorti un téléphone ${st.phones} fois`);
+  if (st.fingers > 0) facts.push("m'a fait un doigt d'honneur");
   if (st.inspected > 0) facts.push("m'a tourné le dos, je l'ai observé de près");
   if (person.visits >= 2) facts.push(`revenu ${person.visits} fois`);
   if (!facts.length) facts.push(person.seconds < 8 ? `n'est resté que ${formatDuration(person.seconds)}` : "m'a regardé, sans plus");
@@ -69,8 +70,9 @@ export function formatShort(s) {
  * one-word verdict. `good` decides the card's color (green / red).
  */
 export function assessment(person, stats = {}) {
-  const st = { reveals: 0, longestStare: 0, lostContest: 0, inspected: 0, touches: 0, sulked: 0, phones: 0, eyesClosed: 0, ...stats };
+  const st = { reveals: 0, longestStare: 0, lostContest: 0, inspected: 0, touches: 0, sulked: 0, phones: 0, eyesClosed: 0, fingers: 0, ...stats };
   const facts = [];
+  if (st.fingers) facts.push({ label: st.fingers > 1 ? `DOIGT D'HONNEUR ×${st.fingers}` : "DOIGT D'HONNEUR", good: false });
   if (st.reveals) facts.push({ label: `REGARD ${formatShort(st.longestStare || 0)}`, good: true });
   if (st.lostContest) facts.push({ label: "A CLIGNÉ", good: true });
   if (st.eyesClosed) facts.push({ label: `YEUX FERMÉS ×${st.eyesClosed}`, good: true });
@@ -80,9 +82,11 @@ export function assessment(person, stats = {}) {
   if (st.inspected) facts.push({ label: "DOS TOURNÉ", good: false });
   if (!facts.length && person.seconds < 8) facts.push({ label: `PASSAGE ${formatShort(person.seconds)}`, good: false });
 
-  const score = facts.reduce((n, f) => n + (f.good ? 1 : -1), 0) - (st.touches >= 3 || st.sulked ? 2 : 0);
+  // A middle finger or touching it 3 times weighs more: the card turns red.
+  const score = facts.reduce((n, f) => n + (f.good ? 1 : -1), 0) - (st.touches >= 3 || st.sulked ? 2 : 0) - (st.fingers ? 2 : 0);
   let verdict;
   if (st.sulked || st.touches >= 3) verdict = "INTRUSIF";
+  else if (st.fingers) verdict = "INSOLENT";
   else if (st.phones) verdict = "MÉFIANCE";
   else if (st.touches) verdict = "CONTACT NON SOLLICITÉ";
   else if (st.lostContest) verdict = "VAINCU";
