@@ -66,6 +66,10 @@ export default function RenderPanel({ controls, update }) {
           format={(v) => v.toFixed(2)}
           onChange={(v) => update({ envIntensity: v })}
         />
+        <p className="font-serif text-sm uppercase tracking-wider text-foreground/60 -mb-2">Réalisme (désactiver si les FPS baissent)</p>
+        <Checkbox label="Ombres douces (paupières sur l'oeil)" checked={controls.shadows !== false} onChange={(v) => update({ shadows: v }, `Ombres ${v ? "ON" : "OFF"}`)} />
+        <Checkbox label="Profondeur de champ (net sur l'iris)" checked={!!controls.dof} onChange={(v) => update({ dof: v }, `Profondeur de champ ${v ? "ON" : "OFF"}`)} />
+        <Checkbox label="Vignette + grain de film" checked={!!controls.grain} onChange={(v) => update({ grain: v }, `Grain ${v ? "ON" : "OFF"}`)} />
         <Checkbox label="Superposition debug (axes, cible, HUD)" checked={controls.debug} onChange={(v) => update({ debug: v }, `Debug ${v ? "ON" : "OFF"}`)} />
       </div>
     </Panel>

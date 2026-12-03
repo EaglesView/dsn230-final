@@ -25,6 +25,9 @@ export const DEFAULT_CONTROLS = {
   exposure: 1,
   envIntensity: 1,
   toneMapping: "agx", // none | aces | agx | neutral
+  shadows: true, // key light shadow (lids on the eyeball)
+  dof: true, // depth of field focused on the cornea
+  grain: true, // vignette + film grain
   background: "void", // void | black | transparent
   debug: false,
 };

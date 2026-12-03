@@ -1,6 +1,6 @@
 
 import * as THREE from "three";
-import { MeshBasicNodeMaterial, MeshPhysicalNodeMaterial } from "three/webgpu";
+import { MeshBasicNodeMaterial, MeshSSSNodeMaterial } from "three/webgpu";
 import { texture, uv, vec2, vec3, float, uniform, smoothstep, mix, positionGeometry, normalGeometry } from "three/tsl";
 
 const BASE = import.meta.env.BASE_URL;
@@ -152,7 +152,9 @@ function setupRealistic(root) {
  * socket becomes the visible lid when they shut.
  */
 function skinMaterial(src, open) {
-  const m = new MeshPhysicalNodeMaterial({
+  // MeshSSSNodeMaterial = physical + fast subsurface scattering: light passing
+  // through thin skin (lid edges against the rim light) glows warm.
+  const m = new MeshSSSNodeMaterial({
     map: src.map,
     normalMap: src.normalMap,
     normalScale: src.normalScale,
@@ -177,6 +179,12 @@ function skinMaterial(src, open) {
   m.aoNode = float(1).sub(k.mul(0.92));
   m.sheenNode = vec3(1, 0.82, 0.75).mul(0.4).mul(lit);
   m.specularIntensityNode = lit;
+  m.thicknessColorNode = vec3(0.9, 0.3, 0.2).mul(lit);
+  m.thicknessDistortionNode = float(0.15);
+  m.thicknessAmbientNode = float(0.02);
+  m.thicknessAttenuationNode = float(0.6);
+  m.thicknessPowerNode = float(4);
+  m.thicknessScaleNode = float(2.5);
   m.name = "Skin";
   src.dispose();
   return m;

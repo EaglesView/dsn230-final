@@ -295,6 +295,7 @@ print(f"[rig] cornea apex {c_off + rc:.3f}, iris plane {z_i:.3f}, chamber {c_off
 # Its skin shader is procedural (Cycles nodes), which glTF can't carry, so its
 # color and bump are baked to textures first.
 LID_KEYS = ("WakeUp", "Blink", "CrispedEye")
+LID_SUBDIV = 2  # subdivision levels baked into the export (2303 -> ~35k vertices)
 BAKE_SIZE = 2048
 
 
@@ -361,6 +362,58 @@ def planar_uv(obj, layer, toward):
     for loop in obj.data.loops:
         x, y = pts[loop.vertex_index]
         layer.data[loop.index].uv = ((x - x0) / size + 0.01, (y - y0) / size + 0.01)
+
+
+def clear_sharp(obj):
+    """The patch came with ~3300 edges marked sharp and custom split normals:
+    exported, every one of them splits the normals and the skin renders
+    faceted. Smooth shading everywhere. Before baking, so the tangent-space
+    normal map is relative to these smooth normals."""
+    me = obj.data
+    for e in me.edges:
+        e.use_edge_sharp = False
+    for p in me.polygons:
+        p.use_smooth = True
+    if me.has_custom_normals:
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+
+
+def subdivide(obj, levels):
+    """Smooth silhouettes: subdivide, which glTF can't do at load time and
+    Blender won't apply on a mesh with shape keys. Evaluate the subdivided
+    mesh once per shape key and rebuild the keys on the result (same topology
+    every time). Returns the new object."""
+    sub = obj.modifiers.new("Subdivide", "SUBSURF")
+    sub.levels = sub.render_levels = levels
+    sub.uv_smooth = "PRESERVE_BOUNDARIES"
+    keys = obj.data.shape_keys.key_blocks
+
+    def evaluated(active):
+        for k in keys[1:]:
+            k.value = 1.0 if k.name == active else 0.0
+        dg = bpy.context.evaluated_depsgraph_get()
+        return obj.evaluated_get(dg)
+
+    base = bpy.data.meshes.new_from_object(evaluated(None), preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get())
+    new = bpy.data.objects.new(obj.name + "_sub", base)
+    for col in obj.users_collection:
+        col.objects.link(new)
+    new.matrix_world = obj.matrix_world.copy()
+    new.shape_key_add(name="Basis", from_mix=False)
+    for k in keys[1:]:
+        ev = evaluated(k.name)
+        co = np.empty(len(ev.data.vertices) * 3, np.float32)
+        ev.data.vertices.foreach_get("co", co)
+        nk = new.shape_key_add(name=k.name, from_mix=False)
+        nk.data.foreach_set("co", co)
+        nk.slider_min, nk.slider_max = 0.0, 1.0
+    for k in keys[1:]:
+        k.value = 0.0
+    bpy.data.objects.remove(obj)
+    return new
 
 
 def bake_skin(obj, toward):
@@ -454,6 +507,7 @@ if lids is not None:
         @ old.matrix_world.inverted()
         @ lids.matrix_world
     )
+    clear_sharp(lids)
     flipped = face_outward(lids, camera.matrix_world.translation)
     print(f"[rig] lids: normals {'flipped to face out' if flipped else 'already face out'}")
     skin = bake_skin(lids, camera.matrix_world.translation)  # before moving it: the shader uses object coordinates
@@ -472,6 +526,7 @@ if lids is not None:
     for k in lids.data.shape_keys.key_blocks[1:]:
         k.value = 0.0
         k.slider_min, k.slider_max = 0.0, 1.0
+    lids = subdivide(lids, LID_SUBDIV)
     lids.name = "Lids"
     print(f"[rig] lids: {len(lids.data.vertices)} verts, keys {[k.name for k in lids.data.shape_keys.key_blocks[1:]]}")
 else:

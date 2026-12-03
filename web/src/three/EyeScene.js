@@ -1,4 +1,8 @@
 import * as THREE from "three";
+import { RenderPipeline } from "three/webgpu";
+import { pass, uniform, screenUV, smoothstep, float } from "three/tsl";
+import { dof } from "three/addons/tsl/display/DepthOfFieldNode.js";
+import { film } from "three/addons/tsl/display/FilmNode.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { gaze } from "../lib/gaze";
@@ -80,8 +84,16 @@ export class EyeScene {
     this.viewDistance = 6; // camera distance for a landscape screen
     this.size = [0, 0];
 
-    this.key = new THREE.DirectionalLight(0xffffff, 1.2);
-    this.key.position.set(2, 3, 5);
+    this.key = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.key.position.set(1.4, 3.4, 5); // a bit above: the upper lid casts a soft band on the eye
+    // Soft shadow from the key light: the upper lid shading the eyeball is one
+    // of the strongest "real eye" cues. Tight frustum around the eye.
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.key.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6, near: 1, far: 14 });
+    this.key.shadow.bias = -0.0004;
+    this.key.shadow.normalBias = 0.02;
+    this.key.shadow.radius = 6;
     this.rim = new THREE.PointLight(STATE_COLOR.Idle, 25, 0, 2);
     this.rim.position.set(-2.5, 1.8, 0.5);
     this.scene.add(this.key, this.rim);
@@ -105,6 +117,11 @@ export class EyeScene {
     this.waveK = 0; // 0..1, eased toward gaze.waving (camera)
     this.pupilMedia = new PupilMedia();
     this.retina = new RetinaFace(); // the staring person's face (Reveal)
+    this.pipeline = null;
+    this.pipelineKey = "";
+    this.focus = uniform(3); // world distance camera -> cornea, updated per frame
+    this.focusRange = uniform(1.1); // how far from it things stay (nearly) sharp
+    this.bokeh = uniform(1.6);
     this.mediaVersion = -1;
     this.handles = {};
     this.mixer = null;
@@ -119,6 +136,32 @@ export class EyeScene {
     this.linger = { x: 0, y: 0 };
 
     this.#buildDebug();
+  }
+
+  /**
+   * Post-processing (TSL RenderPipeline, both backends): depth of field
+   * focused on the cornea (macro-photo look, softens the low-detail skin
+   * further away), a light vignette and film grain. Rebuilt when toggled.
+   */
+  #buildPipeline() {
+    const c = this.controls;
+    const key = `${!!c.dof}:${!!c.grain}`;
+    if (key === this.pipelineKey) return;
+    this.pipelineKey = key;
+    if (!c.dof && !c.grain) {
+      this.pipeline = null;
+      return;
+    }
+    this.pipeline ??= new RenderPipeline(this.renderer);
+    const scenePass = pass(this.scene, this.camera);
+    let out = scenePass.getTextureNode("output");
+    if (c.dof) out = dof(out, scenePass.getViewZNode(), this.focus, this.focusRange, this.bokeh);
+    if (c.grain) {
+      const v = smoothstep(float(0.95), float(0.35), screenUV.sub(0.5).length());
+      out = film(out.mul(v.mul(0.35).add(0.65)), uniform(0.05));
+    }
+    this.pipeline.outputNode = out;
+    this.pipeline.needsUpdate = true;
   }
 
   init() {
@@ -136,6 +179,14 @@ export class EyeScene {
     this.handles = def.setup(gltf.scene) ?? {};
     this.model = gltf.scene;
     this.pivot.add(this.model);
+    // Shadows: everything opaque casts and receives; the clear cornea and the
+    // media disc stay out of it.
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const clear = o.material?.name === "Cornea" || o.name === "PupilMedia";
+      o.castShadow = !clear;
+      o.receiveShadow = !clear;
+    });
     // The lids belong to the head, not to the turning eyeball.
     if (this.handles.lids) {
       this.head.attach(this.handles.lids);
@@ -176,6 +227,10 @@ export class EyeScene {
     for (const [k, v] of Object.entries(c.tuning ?? {})) if (k in TUNING && Number.isFinite(v)) TUNING[k] = v;
     this.debug.visible = !!c.debug;
     this.retina.setServer(c.cameraUrl);
+    r.shadowMap.enabled = c.shadows !== false;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.key.castShadow = c.shadows !== false;
+    this.#buildPipeline();
     this.#playStateClip(c.fsm);
     this.axes.visible = !!c.debug;
   }
@@ -329,7 +384,13 @@ export class EyeScene {
 
     this.handles.applyPress?.(this.press);
     if (this.debug.visible) this.#updateDebug();
-    this.renderer.render(this.scene, this.camera);
+    if (this.pipeline) {
+      // Focus on the cornea's apex, wherever Inspect moved / scaled the eye.
+      this.focus.value = Math.max(0.5, this.camera.position.z - (this.head.position.z + 1.15 * this.head.scale.z));
+      this.pipeline.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   /** Saccades: hop to a new random point every 0.8–2.6 s. */
@@ -354,6 +415,7 @@ export class EyeScene {
     this.envMap?.dispose();
     this.pupilMedia.dispose();
     this.retina.dispose();
+    this.pipeline?.dispose();
     this.renderer.dispose();
   }
 
