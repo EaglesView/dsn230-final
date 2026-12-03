@@ -2,7 +2,7 @@ import Button from "../ui/Button";
 
 export const SECTIONS = [
   { id: "apercu", label: "Aperçu" },
-  { id: "scenes", label: "Scènes / FSM" },
+  { id: "comportement", label: "Comportement" },
   { id: "oeil", label: "Suivi de l'oeil" },
   { id: "rendu", label: "Rendu" },
   { id: "media", label: "Média pupille" },

@@ -32,7 +32,7 @@ export const STATES = [
   "Follow", // tracks the person; counts the stare
   "Inspect", // person there but not looking: eye comes closer, bigger
   "SnapBack", // they looked back: back in place, fast, "nothing happened"
-  "Reveal", // stared 10 s: their face fades in inside the pupil
+  "Reveal", // stared 10 s: their face fades in inside the pupil (closing the eyes ends it)
   "Hide", // a phone is pointed at it: lids shut
   "Peek", // checks whether the phone is gone
   "Flinch", // touched: abrupt close + blinks
@@ -49,6 +49,8 @@ export const TUNING = {
   nearOffMs: 1500,
   lookOnMs: 250,
   lookOffMs: 500,
+  eyesClosedOnMs: 400, // shut this long = really closed (a normal blink is 100-300 ms)
+  eyesClosedOffMs: 150,
   phoneOnMs: 500, // a phone must be seen this long (false positives)
   phoneOffMs: 1500,
   cameraStaleMs: 1500, // no camera frame this long -> cameraOk = false
@@ -58,6 +60,7 @@ export const TUNING = {
   // machine (step)
   bootTimeoutMs: 6000, // no camera by then -> Offline
   wakeMs: 1200,
+  wakeLookMs: 2000, // looked at steadily this long wakes it even from afar (not "near")
   inspectDelayMs: 2500, // not looking this long in Follow -> Inspect
   inspectMaxMs: 20000, // bored: back to Follow
   inspectCooldownMs: 3000, // after SnapBack / boredom, no Inspect for this long
@@ -174,8 +177,14 @@ export function step(m, s, now, t = TUNING) {
 
   switch (n.state) {
     case "Sleep":
-      // Only someone who comes close wakes it, and not with a phone up.
-      if (s.present && s.near && !phone) return go("Waking");
+      // Someone who comes close wakes it, or someone who stares at it from
+      // afar for a while (passers-by don't). Never with a phone up.
+      if (s.present && s.looking && !phone) n.lookSince ??= now;
+      else n.lookSince = null;
+      if (!phone && s.present && (s.near || now - (n.lookSince ?? now) >= t.wakeLookMs)) {
+        n.lookSince = null;
+        return go("Waking");
+      }
       return n;
 
     case "Hide":
@@ -210,8 +219,11 @@ export function step(m, s, now, t = TUNING) {
       } else {
         n.awaySince ??= now;
         const away = now - n.awaySince;
-        if (away > t.stareGraceMs) n.lookSince = null;
-        if (away >= t.inspectDelayMs && now >= n.cooldownUntil) return go("Inspect");
+        // Closing the eyes restarts the stare at once; a lost detection gets a grace.
+        if (away > t.stareGraceMs || s.eyesClosed) n.lookSince = null;
+        // Only someone actually in view (not the 2.5 s "present" hold of a
+        // person who just walked out): don't lean in on an empty frame.
+        if (away >= t.inspectDelayMs && now >= n.cooldownUntil && s.seen !== false) return go("Inspect");
       }
       return n;
 
@@ -231,6 +243,9 @@ export function step(m, s, now, t = TUNING) {
 
     case "Reveal":
       if (!s.present) return go("FallAsleep");
+      // Staring contest: whoever closes their eyes loses. Blinks are filtered
+      // by the signal (eyesClosedOnMs), so this ends it right away.
+      if (s.eyesClosed) return follow();
       if (s.looking) {
         n.awaySince = null;
         return n;
@@ -274,7 +289,9 @@ export function createSignals(t = TUNING) {
   const near = new Debounce(t.nearOnMs, t.nearOffMs);
   const looking = new Debounce(t.lookOnMs, t.lookOffMs);
   const phone = new Debounce(t.phoneOnMs, t.phoneOffMs);
-  let raw = { present: false, size: 0, looking: false, phone: false };
+  const seen = new Debounce(0, 400); // in view right now (bridges single missed frames only)
+  const eyesClosed = new Debounce(t.eyesClosedOnMs, t.eyesClosedOffMs);
+  let raw = { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
   let lastFrame = -Infinity;
   let touchSeq = 0;
   let touchDown = null; // time the current touch started
@@ -298,17 +315,21 @@ export function createSignals(t = TUNING) {
     },
     read(now) {
       const cameraOk = now - lastFrame <= t.cameraStaleMs;
-      const r = cameraOk ? raw : { present: false, size: 0, looking: false, phone: false };
+      const r = cameraOk ? raw : { present: false, size: 0, looking: false, phone: false, eyesClosed: false };
       const p = present.update(r.present, now);
       // Size hysteresis: once near, stay near down to 80% of the threshold.
       const nearRaw = r.present && r.size >= (near.value ? t.nearSize * 0.8 : t.nearSize);
-      const l = looking.update(r.present && r.looking, now);
+      const shut = eyesClosed.update(r.present && r.eyesClosed, now);
+      // Looking = head toward the eye AND eyes open: closed eyes see nothing.
+      const l = looking.update(r.present && r.looking, now) && !shut;
       if (touchDown !== null && now - touchDown > t.touchStuckMs) touchStuck = true;
       return {
         cameraOk,
         present: p,
         near: near.update(nearRaw, now),
         looking: p && l,
+        seen: seen.update(r.present, now),
+        eyesClosed: p && shut,
         phone: phone.update(r.phone, now),
         touchSeq,
         touchStuck,

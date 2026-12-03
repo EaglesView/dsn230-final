@@ -63,6 +63,23 @@ test("someone far away (passer-by) does not wake it", () => {
   assert.equal(r.m.state, "Sleep");
 });
 
+test("someone far away who stares at it for 2 s wakes it", () => {
+  const FAR_LOOK = { ...FAR, looking: true };
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 1500, cam: FAR_LOOK }]);
+  assert.equal(r.m.state, "Sleep"); // not yet
+  const r2 = run([{ ms: 2000, cam: NOBODY }, { ms: 4000, cam: FAR_LOOK }]);
+  assert.ok(has(r2, "Sleep", "Waking", "Follow"), seq(r2));
+});
+
+test("far glances that come and go don't add up to a wake", () => {
+  const FAR_LOOK = { ...FAR, looking: true };
+  const glances = Array.from({ length: 10 }, () => [
+    { ms: 1200, cam: FAR_LOOK },
+    { ms: 1500, cam: FAR },
+  ]).flat();
+  assert.equal(run(glances).m.state, "Sleep");
+});
+
 test("approach -> Waking -> Follow", () => {
   const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }]);
   assert.ok(has(r, "Sleep", "Waking", "Follow"), seq(r));
@@ -88,6 +105,33 @@ test("looks away -> Inspect; looks back -> SnapBack -> Follow; cooldown blocks r
   ]);
   assert.ok(has(r, "Follow", "Inspect", "SnapBack", "Follow"), seq(r));
   assert.equal(r.states.filter((s) => s === "Inspect").length, 1, seq(r));
+});
+
+test("someone who walks away without looking: no Inspect on the way out", () => {
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 1000, cam: NEAR }, { ms: 8000, cam: NOBODY }]);
+  assert.ok(!r.states.includes("Inspect"), seq(r));
+  assert.equal(r.m.state, "Sleep");
+});
+
+const SHUT = { ...LOOK, eyesClosed: true };
+
+test("closing the eyes ends the staring contest (Reveal -> Follow), a blink doesn't", () => {
+  const blink = run([{ ms: 2000, cam: NOBODY }, { ms: 13_000, cam: LOOK }, { ms: 250, cam: SHUT }, { ms: 1000, cam: LOOK }]);
+  assert.equal(blink.m.state, "Reveal", seq(blink));
+  const shut = run([{ ms: 2000, cam: NOBODY }, { ms: 13_000, cam: LOOK }, { ms: 800, cam: SHUT }]);
+  assert.ok(has(shut, "Reveal", "Follow"), seq(shut));
+  assert.equal(shut.m.state, "Follow");
+});
+
+test("closing the eyes restarts the 10 s stare", () => {
+  // 7 s stare, eyes shut 0.8 s, 7 s stare again: never 10 s in a row -> no Reveal
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 8000, cam: LOOK }, { ms: 800, cam: SHUT }, { ms: 7000, cam: LOOK }]);
+  assert.ok(!r.states.includes("Reveal"), seq(r));
+});
+
+test("eyes kept closed: it leans in to inspect; eyes open: snaps back", () => {
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 4000, cam: SHUT }, { ms: 1000, cam: LOOK }]);
+  assert.ok(has(r, "Follow", "Inspect", "SnapBack"), seq(r));
 });
 
 test("SnapBack is fast", () => {

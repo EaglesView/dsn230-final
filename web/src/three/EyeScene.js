@@ -5,7 +5,7 @@ import { gaze } from "../lib/gaze";
 import { MODELS } from "./models";
 import { PupilMedia } from "./PupilMedia";
 import { media } from "../lib/media";
-import { initialMachine, step } from "../lib/behavior";
+import { initialMachine, step, TUNING, STATES } from "../lib/behavior";
 import { EyeAnimator, noise1 } from "../lib/animator";
 import { perception, simFrame } from "../lib/perception";
 
@@ -170,6 +170,8 @@ export class EyeScene {
     if (c.background === "transparent") r.setClearColor(0x000000, 0);
     else r.setClearColor(BACKGROUND[c.background] ?? BACKGROUND.void, 1);
     if (!c.behavior) this.rimGoal.set(STATE_COLOR[c.fsm] ?? STATE_COLOR.Idle);
+    // Dashboard overrides of the machine's timings (read live by step()).
+    for (const [k, v] of Object.entries(c.tuning ?? {})) if (k in TUNING && Number.isFinite(v)) TUNING[k] = v;
     this.debug.visible = !!c.debug;
     this.#playStateClip(c.fsm);
     this.axes.visible = !!c.debug;
@@ -198,6 +200,11 @@ export class EyeScene {
     if (c.behavior) {
       if (perception.source !== "camera") simFrame(now);
       this.signals = perception.signals.read(now);
+      if (perception.force && STATES.includes(perception.force)) {
+        // Operator override: jump there; the state's own rules apply from now on.
+        this.machine = { ...this.machine, prev: this.machine.state, state: perception.force, since: now, sulkStart: now };
+      }
+      perception.force = null;
       this.machine = step(this.machine, this.signals, now);
       look = this.animator.update(this.machine, now, dt, gaze);
       this.look = look;

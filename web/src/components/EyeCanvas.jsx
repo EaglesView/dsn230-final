@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRenderer } from "../three/createRenderer";
 import { EyeScene } from "../three/EyeScene";
+import { perception } from "../lib/perception";
 
 /**
  * Mounts the 3D eye. Changing the backend or the model remounts with a fresh
@@ -11,15 +12,17 @@ export default function EyeCanvas(props) {
   return <EyeCanvasInner key={`${backend}:${model}`} {...props} />;
 }
 
-function EyeCanvasInner({ controls, onTelemetry, className = "relative w-full h-full" }) {
+function EyeCanvasInner({ controls, onTelemetry, onBehavior, className = "relative w-full h-full" }) {
   const hostRef = useRef(null);
   const eyeRef = useRef(null);
   const controlsRef = useRef(controls);
   const telemetryRef = useRef(onTelemetry);
+  const behaviorRef = useRef(onBehavior);
   const [status, setStatus] = useState({ phase: "init", error: null });
 
   controlsRef.current = controls;
   telemetryRef.current = onTelemetry;
+  behaviorRef.current = onBehavior;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -61,12 +64,18 @@ function EyeCanvasInner({ controls, onTelemetry, className = "relative w-full h-
         let last = performance.now();
         let frames = 0;
         let fpsStart = last;
+        let lastState = null;
         renderer.setAnimationLoop(() => {
           const now = performance.now();
           const dt = Math.min((now - last) / 1000, 0.1);
           last = now;
           eye.frame(dt);
           frames++;
+          // Every behavior transition, right away (telemetry is only 2 Hz).
+          if (eye.signals && eye.machine.state !== lastState) {
+            behaviorRef.current?.({ state: eye.machine.state, prev: lastState, at: Date.now() });
+            lastState = eye.machine.state;
+          }
           if (now - fpsStart >= 500) {
             telemetryRef.current?.({
               fps: Math.round((frames * 1000) / (now - fpsStart)),
@@ -78,7 +87,13 @@ function EyeCanvasInner({ controls, onTelemetry, className = "relative w-full h-
               media: eye.handles.setMedia ? eye.mediaK : null,
               wave: eye.handles.applyWave ? eye.waveK : null,
               behavior: eye.signals
-                ? { state: eye.machine.state, age: now - eye.machine.since, signals: { ...eye.signals } }
+                ? {
+                    state: eye.machine.state,
+                    age: now - eye.machine.since,
+                    signals: { ...eye.signals },
+                    source: perception.source,
+                    sim: { ...perception.sim },
+                  }
                 : null,
             });
             frames = 0;

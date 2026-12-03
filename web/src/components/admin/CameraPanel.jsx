@@ -38,7 +38,10 @@ export default function CameraPanel({ controls, update }) {
   const [preview, setPreview] = useState(true);
   const status = useCameraStatus(controls.cameraUrl, true);
   const online = status && !status.offline;
-  const live = controls.input === "camera" || (controls.cameraState && controls.fsm === controls.cameraState);
+  const live =
+    (controls.behavior && controls.perception !== "sim") ||
+    controls.input === "camera" ||
+    (controls.cameraState && controls.fsm === controls.cameraState);
 
   return (
     <Panel
@@ -81,7 +84,30 @@ export default function CameraPanel({ controls, update }) {
             onChange={(v) => update({ waveDilate: v })}
           />
           <div className="grid grid-cols-2 gap-2">
-            <Stat label="Personnes" value={online ? status.count : "—"} sub={online ? (status.present ? "suivie" : "personne") : ""} color="success" />
+            <Stat
+              label="Personnes"
+              value={online ? status.count : "—"}
+              sub={online ? `${status.faces ?? "?"} visage(s) · taille ${(status.size * 100).toFixed(0)} %` : ""}
+              color="success"
+            />
+            <Stat
+              label="Regarde l'oeil"
+              value={online ? (status.looking ? "OUI" : "non") : "—"}
+              sub={
+                online && status.looking === undefined
+                  ? "redémarrer le serveur"
+                  : online && status.blink != null
+                    ? `yeux ${status.eyesClosed ? "FERMÉS" : "ouverts"} (${status.blink.toFixed(2)})`
+                    : "orientation de la tête"
+              }
+              color={online && status.looking ? "success" : "common"}
+            />
+            <Stat
+              label="Téléphone"
+              value={online ? (status.phone ? "OUI" : "non") : "—"}
+              sub={online && status.phone === undefined ? "redémarrer le serveur" : "NanoDet"}
+              color={online && status.phone ? "primary" : "common"}
+            />
             <Stat
               label="Salut"
               value={online ? (status.wave ? "OUI" : "non") : "—"}

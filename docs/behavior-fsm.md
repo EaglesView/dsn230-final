@@ -58,12 +58,12 @@ someone present → Follow, otherwise → Sleep.
 | State | Trigger | Lids | Gaze | Other | Leaves when |
 |---|---|---|---|---|---|
 | **Boot** | power on | closed | — | — | camera OK → Sleep; 6 s → Offline |
-| **Sleep** | nobody near | closed, slow breathing | — | rare lid twitch | someone **near** (not just passing) and no phone up |
+| **Sleep** | nobody near | closed, slow breathing | — | rare lid twitch | someone **near**, or someone farther away **looking at it for 2 s** (passers-by don't), and no phone up |
 | **Waking** | someone approached | open over 1.2 s, a bit sleepy | toward the person | pupil dilates | 1.2 s |
 | **Follow** | someone visible | open, natural blinks | follows the target | counts the stare | not looking 2.5 s → Inspect; stare 10 s → Reveal; gone → FallAsleep |
 | **Inspect** | present, not looking for 2.5 s | wide | on the face, slower, curious | **zoom ×1.5 toward the person**, slight head tilt, pupil dilated | they look back → SnapBack; 20 s → Follow (bored) |
 | **SnapBack** | looked back during Inspect | open | straight at them | **fast spring back** (≈0.3 s) + one "innocent" blink | 0.5 s → Follow (no Inspect for 3 s) |
-| **Reveal** | stared 10 s in Follow | open, **no blinks** (staring contest) | locked on them | **their face fades into the pupil** over ~4 s | looks away > 1 s → Follow (face fades out fast) |
+| **Reveal** | stared 10 s in Follow | open, **no blinks** (staring contest) | locked on them | **their face fades into the pupil** over ~4 s | **closes their eyes** (they lost) or looks away > 1 s → Follow (face fades out fast) |
 | **Hide** | phone pointed at it | **shut fast** (0.15 s), eye turns away first | away / down | — | phone gone → Peek; every 6 s → Peek |
 | **Peek** | checking | slit (≈20 %) | toward the phone | — | 1.2 s → settle |
 | **Flinch** | touched | **slam shut** (60 ms), 2–3 quick blinks | small shake | pupil constricts; reopens *narrowed* (annoyed glare) for a few s | 1.4 s → settle |
@@ -91,7 +91,9 @@ dashboard later).
 |---|---|---|---|---|
 | `present` | a person is seen (any pose) | 0.3 s | 2.5 s | bridges detection drop-outs, so one missed frame never puts it to sleep |
 | `near` | the target is big enough in frame (≥ 12 % width) | 0.4 s | 1.5 s | passers-by in the background don't wake it; 80 % hysteresis on size |
-| `looking` | the target faces the eye (head yaw / pitch within ~25°) | 0.25 s | 0.5 s | Inspect and SnapBack must feel responsive |
+| `looking` | someone faces the eye (head yaw / pitch within ~25°) **with their eyes open** | 0.25 s | 0.5 s | Inspect and SnapBack must feel responsive |
+| `eyesClosed` | the followed face's eyes are shut (MediaPipe blink score ≥ 0.5) | 0.4 s | 0.15 s | a normal blink (100–300 ms) doesn't count |
+| `seen` | someone is in view right now | 0 | 0.4 s | Inspect only on a person actually there, not during the 2.5 s `present` hold |
 | `phone` | a phone is detected | 0.5 s | 1.5 s | false positives (wallets, dark rectangles) |
 | `cameraOk` | a camera message arrived < 1.5 s ago | — | — | perception stalls become Offline, not frozen input |
 | `touchSeq` | count of touch-down edges | — | — | edges < 250 ms apart are bounce; held > 8 s = stuck sensor (flagged) |
@@ -104,6 +106,9 @@ dashboard later).
 | Someone walks past in the background | not `near` → stays asleep |
 | Someone steps back after waking it | keeps following (wake needs `near`, follow only needs `present`) |
 | Quick glance away | < 2.5 s → no Inspect |
+| Eyes closed in front of it | counts as not looking: the stare restarts, Reveal ends at once, and after 2.5 s it leans in to Inspect (opening them → SnapBack) |
+| Someone far away stares at it | wakes after 2 s of steady looking (passers-by don't) |
+| Back turned / profile | still present (person detector), so Inspect can trigger |
 | Look away / look back / look away... game | 3 s cooldown after each SnapBack, so it doesn't twitch |
 | Person turns their back for minutes | Inspect max 20 s, then Follow (bored), then may inspect again |
 | Person leaves mid-Inspect / mid-Reveal | FallAsleep → Sleep; if they come back while it closes, it reopens |

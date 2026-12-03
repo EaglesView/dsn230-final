@@ -34,6 +34,10 @@ export default function EyeView() {
           return { url: URL.createObjectURL(m.file), kind: mediaKind(m.file.type) };
         });
       }
+      // Behavior: operator overrides and rehearsal from the dashboard.
+      if (m.type === "behaviorForce") perception.force = m.state;
+      if (m.type === "sim") Object.assign(perception.sim, m.sim);
+      if (m.type === "touch") touch(m.down);
       if (m.type === "ping") bus.send({ type: "hello", id: clientId, role });
     });
     bus.send({ type: "hello", id: clientId, role });
@@ -75,6 +79,7 @@ export default function EyeView() {
       if (k === "1") sim.present = !sim.present;
       if (k === "2") sim.looking = !sim.looking;
       if (k === "p") sim.phone = !sim.phone;
+      if (k === "e") sim.eyesClosed = !sim.eyesClosed;
       if (k === "t") touch(true);
     };
     const up = (e) => e.key.toLowerCase() === "t" && touch(false);
@@ -97,8 +102,16 @@ export default function EyeView() {
     else setMediaSource({ kind: "demo" });
   }, [controls.mediaSource, controls.mediaUrl, mediaFile]);
 
-  // Input source. The camera takes over during its FSM state (see cameraState).
-  const input = controls.cameraState && controls.fsm === controls.cameraState ? "camera" : controls.input;
+  // Input source. Behavior mode: the camera server is the eye's perception (and
+  // gaze) unless the operator picked the simulation. Old scene mode: the camera
+  // takes over during its FSM state (see cameraState).
+  const input = controls.behavior
+    ? controls.perception === "sim"
+      ? controls.input === "camera" ? "mouse" : controls.input
+      : "camera"
+    : controls.cameraState && controls.fsm === controls.cameraState
+      ? "camera"
+      : controls.input;
   useEffect(() => {
     perception.source = input === "camera" ? "camera" : "sim";
   }, [input]);
@@ -120,9 +133,11 @@ export default function EyeView() {
     });
   };
 
+  const onBehavior = (b) => busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
+
   return (
     <main className={`relative w-screen h-screen overflow-hidden bg-background ${input === "mouse" ? "cursor-crosshair" : ""}`}>
-      <EyeCanvas controls={controls} onTelemetry={onTelemetry} className="absolute inset-0" />
+      <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
 
       {controls.debug && telemetry && (
         <aside className="absolute top-4 left-4 border border-secondary/60 bg-background/80 px-4 py-3 font-mono text-xs text-secondary space-y-0.5 pointer-events-none">
@@ -140,7 +155,7 @@ export default function EyeView() {
                   .join(" ") || "—"}
               </p>
               <p>
-                SIMUL.   {perception.source === "sim" ? "1 présent · 2 regarde · P tél. · T toucher" : "caméra · T toucher"}
+                SIMUL.   {perception.source === "sim" ? "1 présent · 2 regarde · E yeux fermés · P tél. · T toucher" : "caméra · T toucher"}
               </p>
             </>
           ) : (

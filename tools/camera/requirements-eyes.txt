@@ -1,0 +1,11 @@
+# Optional: closed-eye detection (eyes_detect.py, MediaPipe Face Landmarker).
+# mediapipe's metadata pulls opencv-contrib-python, which would clash with
+# opencv-python-headless (both install cv2), so install it WITHOUT its deps:
+#
+#   tools/camera/.venv/bin/pip install -r tools/camera/requirements-eyes.txt
+#   tools/camera/.venv/bin/pip install --no-deps "mediapipe>=0.10.30"
+#
+absl-py>=2.3
+flatbuffers>=25.9
+certifi
+matplotlib

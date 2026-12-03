@@ -3,6 +3,7 @@ import AdminHeader from "../components/admin/AdminHeader";
 import Sidebar, { SECTIONS } from "../components/admin/Sidebar";
 import OverviewSection from "../components/admin/OverviewSection";
 import FsmPanel from "../components/admin/FsmPanel";
+import BehaviorPanel, { BEHAVIOR_INFO } from "../components/admin/BehaviorPanel";
 import TrackingPanel from "../components/admin/TrackingPanel";
 import RenderPanel from "../components/admin/RenderPanel";
 import DevicesPanel from "../components/admin/DevicesPanel";
@@ -38,7 +39,10 @@ function useActiveSection() {
 
 function Dashboard() {
   const controls = controlsStore.use();
-  const { displays, history, sendGaze, sendPress, sendMedia, sendMediaFile } = useAdminBus();
+  const { displays, history, behavior, transitions, sendGaze, sendPress, sendMedia, sendMediaFile, sendForce, sendSim, sendTouch } =
+    useAdminBus();
+  // What the header / overview call "the state": the behavior state when the eye runs on its own.
+  const stateLabel = controls.behavior ? BEHAVIOR_INFO[behavior?.state]?.fr ?? "—" : controls.fsm;
   const active = useActiveSection();
   const reset = useDialog();
   const toast = useToast();
@@ -64,13 +68,22 @@ function Dashboard() {
 
   return (
     <div className="min-h-screen bg-background bg-grid">
-      <AdminHeader displays={displays} fsm={controls.fsm} />
+      <AdminHeader displays={displays} fsm={stateLabel} />
       <div className="flex gap-4 px-4 pb-10">
         <Sidebar active={active} onReset={reset.open} />
         <main className="flex-1 min-w-0 flex flex-col gap-4">
-          <OverviewSection controls={controls} displays={displays} history={history} />
+          <OverviewSection controls={controls} displays={displays} history={history} stateLabel={stateLabel} />
           <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
-            <FsmPanel fsm={controls.fsm} fire={fire} force={force} />
+            <BehaviorPanel
+              controls={controls}
+              update={update}
+              behavior={behavior}
+              transitions={transitions}
+              sendForce={sendForce}
+              sendSim={sendSim}
+              sendTouch={sendTouch}
+            />
+            {!controls.behavior && <FsmPanel fsm={controls.fsm} fire={fire} force={force} />}
             <TrackingPanel controls={controls} update={update} sendGaze={sendGaze} sendPress={sendPress} />
             <RenderPanel controls={controls} update={update} />
             <MediaPanel controls={controls} update={update} sendMedia={sendMedia} sendMediaFile={sendMediaFile} />

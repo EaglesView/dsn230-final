@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "camera": "cd ../tools/camera && .venv/bin/python -u server.py",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "fsm:camera": "node scripts/fsm-probe.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

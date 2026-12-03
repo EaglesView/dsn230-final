@@ -11,7 +11,10 @@ accepts from the ESP32 bridge. Nobody there -> it sends the center.
 Endpoints (default port 8787):
     ws://HOST:8787/            gaze stream, ~30 Hz:
                                {"x": -1..1, "y": -1..1, "present": bool, "count": n, "size": 0..1,
-                                "wave": bool}   wave = the followed person is waving
+                                "wave": bool, "looking": bool, "phone": bool,
+                                "faces": n, "persons": n, "eyesClosed": bool, "blink": 0..1|null}
+                               wave = the followed person is waving; looking = a face is
+                               turned toward the camera (head pose from the face landmarks)
     http://HOST:8787/          status page with the annotated live preview
     http://HOST:8787/stream.mjpg   annotated preview (MJPEG), used by the dashboard
     http://HOST:8787/status.json
@@ -32,6 +35,8 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from wave_detect import WaveDetector
+from object_detect import CELL_PHONE, MODEL as OBJECT_MODEL, PERSON, ObjectDetector
+import eyes_detect
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 YUNET = os.path.join(HERE, "models", "face_detection_yunet_2023mar.onnx")
@@ -74,17 +79,34 @@ class FaceDetector:
             self.name = "Haar (YuNet model missing)"
 
     def detect(self, frame):
-        """List of (x, y, w, h, score) in pixels."""
+        """List of (x, y, w, h, score, landmarks) in pixels. landmarks: 5 (x, y)
+        points (right eye, left eye, nose, right and left mouth corner) or None."""
         h, w = frame.shape[:2]
         if self.yunet is not None:
             self.yunet.setInputSize((w, h))
             _, faces = self.yunet.detect(frame)
             if faces is None:
                 return []
-            return [(f[0], f[1], f[2], f[3], float(f[14])) for f in faces]
+            return [(f[0], f[1], f[2], f[3], float(f[14]), f[4:14].reshape(5, 2)) for f in faces]
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         found = self.haar.detectMultiScale(gray, 1.15, 5, minSize=(40, 40))
-        return [(x, y, fw, fh, 1.0) for (x, y, fw, fh) in found]
+        return [(x, y, fw, fh, 1.0, None) for (x, y, fw, fh) in found]
+
+
+def head_pose(lm):
+    """Rough head direction from YuNet's 5 landmarks, no 3D model needed.
+    yaw: nose offset from the eyes' midpoint, in eye distances (0 = facing the
+    camera, about +-0.5 = turned ~45 deg). pitch: where the nose sits between the
+    eye line (0) and the mouth line (1); ~0.5 when facing, lower = looking up,
+    higher = looking down. Returns (yaw, pitch) or None without landmarks."""
+    if lm is None:
+        return None
+    (rex, rey), (lex, ley), (nx, ny), (rmx, rmy), (lmx, lmy) = lm
+    eye_dist = max(abs(lex - rex), 1e-3)
+    eye_y, mouth_y = (rey + ley) / 2, (rmy + lmy) / 2
+    yaw = (nx - (rex + lex) / 2) / eye_dist
+    pitch = (ny - eye_y) / max(mouth_y - eye_y, 1e-3)
+    return float(yaw), float(pitch)
 
 
 # ------------------------------------------------------------------ tracker
@@ -105,9 +127,57 @@ class Tracker:
         self.last_seen = 0.0
         self.smooth = np.array([0.0, 0.0])
         self.wave = WaveDetector() if args.wave else None
+        self.poses = []
+        # People + phones (NanoDet) run in their own thread on the latest frame:
+        # ~35 ms per frame would halve the face tracking rate otherwise.
+        self.objects, self.objects_t = [], 0.0
+        self.latest = None
+        self.object_detector = None
+        if args.objects and os.path.exists(OBJECT_MODEL):
+            self.object_detector = ObjectDetector(score=min(args.person_score, args.phone_score))
+        elif args.objects:
+            print("[camera] NanoDet model missing: no person / phone detection (see README)")
+        # Closed eyes (MediaPipe, optional), measured on the followed face.
+        self.eyes, self.eyes_score, self.eyes_t = None, None, 0.0
+        if args.eyes:
+            ok, why = eyes_detect.available()
+            if ok:
+                self.eyes = eyes_detect.EyeState()
+            else:
+                print(f"[camera] no closed-eye detection: {why} (see requirements-eyes.txt)")
 
     def start(self):
         threading.Thread(target=self.run, daemon=True).start()
+        if self.object_detector is not None or self.eyes is not None:
+            threading.Thread(target=self.run_objects, daemon=True).start()
+
+    def run_objects(self):
+        """Detect people and phones on the most recent frame, as fast as it goes."""
+        last = None
+        while self.running:
+            latest = self.latest
+            if latest is None or latest is last:
+                time.sleep(0.005)
+                continue
+            last = latest
+            frame, face = latest
+            if self.object_detector is not None:
+                found = self.object_detector.detect(frame)
+                a = self.args
+                found = [o for o in found if o[1] >= (a.person_score if o[0] == PERSON else a.phone_score)]
+                with self.lock:
+                    self.objects, self.objects_t = found, time.time()
+            if self.eyes is not None:
+                score = self.eyes.measure(frame, face) if face is not None else None
+                with self.lock:
+                    self.eyes_score, self.eyes_t = score, time.time()
+
+    def person_target(self, persons, w, h):
+        """No face: follow the biggest person, aiming where the head should be.
+        size ~ what their face width would be (measured: ~30 % of the person box),
+        so the eye's "near" threshold means the same thing for both."""
+        _, _, x, y, pw, ph = max(persons, key=lambda o: o[4] * o[5])
+        return ((x + pw / 2) / w, (y + ph * 0.1) / h, pw / w * 0.3)
 
     def open(self):
         cap = cv2.VideoCapture(self.camera, cv2.CAP_V4L2) if isinstance(self.camera, str) else cv2.VideoCapture(self.camera)
@@ -123,7 +193,7 @@ class Tracker:
         if not faces:
             return None
         best, best_score = None, -1.0
-        for x, y, fw, fh, _ in faces:
+        for x, y, fw, fh, *_ in faces:
             cx, cy, size = (x + fw / 2) / w, (y + fh / 2) / h, fw / w
             score = size
             if self.target is not None:
@@ -133,6 +203,10 @@ class Tracker:
             if score > best_score:
                 best, best_score = (cx, cy, size, (x, y, fw, fh)), score
         return best
+
+    def facing(self, pose):
+        yaw, pitch = pose
+        return abs(yaw) <= self.args.look_yaw and self.args.look_pitch[0] <= pitch <= self.args.look_pitch[1]
 
     def to_gaze(self, cx, cy):
         x = (cx * 2 - 1) * (-1 if self.args.mirror else 1)
@@ -161,15 +235,32 @@ class Tracker:
             h, w = frame.shape[:2]
             faces = self.detector.detect(frame)
             now = time.time()
+            with self.lock:
+                objects = self.objects if now - self.objects_t < 0.5 else []
+            persons = [o for o in objects if o[0] == PERSON]
+            phone = any(o[0] == CELL_PHONE for o in objects)
             pick = self.choose(faces, w, h)
+            # Hand the frame (and the followed face) to the detection thread.
+            self.latest = (frame, pick[3] if pick is not None else None)
+            with self.lock:
+                eyes_score = self.eyes_score if now - self.eyes_t < 0.5 else None
+            eyes_closed = pick is not None and eyes_score is not None and eyes_score >= self.args.eyes_closed
             if pick is not None:
                 self.target, self.last_seen = pick[:3], now
+            elif persons:
+                # Back turned / in profile / too far for the face detector.
+                self.target, self.last_seen = self.person_target(persons, w, h), now
+            elif self.target is not None and now - self.last_seen > self.args.hold:
+                self.target = None  # gone: recenter (was skipped while wave detection ran)
             # Waving: only around the person being followed.
             waving = False
             if self.wave is not None:
                 _, waving = self.wave.update(frame, pick[3] if pick else None, now)
-            elif self.target is not None and now - self.last_seen > self.args.hold:
-                self.target = None  # gone: recenter
+            # Looking at the eye: someone's head faces the camera (the camera sits
+            # by the eye). Any face counts, not only the followed one.
+            poses = [head_pose(f[5]) for f in faces]
+            looking = any(p is not None and self.facing(p) for p in poses)
+            self.poses = poses
 
             goal = self.to_gaze(*self.target[:2]) if self.target else np.array([0.0, 0.0])
             a = 1 - np.exp(-self.args.smoothing * (1 / 30))
@@ -180,12 +271,19 @@ class Tracker:
                     "x": round(float(self.smooth[0]), 4),
                     "y": round(float(self.smooth[1]), 4),
                     "present": self.target is not None,
-                    "count": len(faces),
+                    "count": max(len(faces), len(persons)),
+                    "faces": len(faces),
+                    "persons": len(persons),
+                    "phone": bool(phone),
                     "size": round(float(self.target[2]), 3) if self.target else 0.0,
                     "wave": bool(waving),
+                    "looking": bool(looking),
+                    "eyesClosed": bool(eyes_closed),
+                    "blink": round(float(eyes_score), 2) if eyes_score is not None else None,
                 }
             if self.want_preview > 0:
-                self.annotate(frame, faces, pick)
+                frame = frame.copy()  # the object thread may still be reading it
+                self.annotate(frame, faces, pick, objects)
                 ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
                 if ok:
                     with self.lock:
@@ -195,10 +293,25 @@ class Tracker:
                 self.fps, frames, t0 = frames / (now - t0), 0, now
         cap.release()
 
-    def annotate(self, frame, faces, pick):
+    def annotate(self, frame, faces, pick, objects=()):
         h, w = frame.shape[:2]
-        for x, y, fw, fh, score in faces:
-            cv2.rectangle(frame, (int(x), int(y)), (int(x + fw), int(y + fh)), (255, 246, 94), 1)
+        for cid, score, x, y, ow, oh in objects:
+            phone = cid == CELL_PHONE
+            col = (46, 147, 251) if phone else (180, 120, 255)
+            cv2.rectangle(frame, (int(x), int(y)), (int(x + ow), int(y + oh)), col, 3 if phone else 1)
+            cv2.putText(frame, f"{'PHONE' if phone else 'person'} {score:.2f}", (int(x) + 3, int(y + oh) - 6),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+        for i, (x, y, fw, fh, score, lm) in enumerate(faces):
+            pose = self.poses[i] if i < len(self.poses) else None
+            look = pose is not None and self.facing(pose)
+            col = (131, 237, 29) if look else (255, 246, 94)
+            cv2.rectangle(frame, (int(x), int(y)), (int(x + fw), int(y + fh)), col, 2 if look else 1)
+            if lm is not None:
+                for px, py in lm:
+                    cv2.circle(frame, (int(px), int(py)), 2, col, -1)
+            if pose is not None:
+                cv2.putText(frame, f"yaw {pose[0]:+.2f} pitch {pose[1]:.2f}{'  LOOK' if look else ''}",
+                            (int(x), int(y) - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.45, col, 1, cv2.LINE_AA)
         if self.wave is not None:
             col = (131, 237, 29) if self.state.get("wave") else (120, 120, 120)
             for x0, y0, x1, y1 in self.wave.debug["zones"]:
@@ -209,9 +322,15 @@ class Tracker:
             cv2.circle(frame, (int(cx * w), int(cy * h)), r, (73, 80, 247), 2)
             cv2.drawMarker(frame, (int(cx * w), int(cy * h)), (73, 80, 247), cv2.MARKER_CROSS, 18, 2)
         s = self.state
-        label = f"{len(faces)} face(s)  gaze {s['x']:+.2f} {s['y']:+.2f}  {self.fps:.0f} fps"
+        label = f"{len(faces)} face(s) {s.get('persons', 0)} pers.  gaze {s['x']:+.2f} {s['y']:+.2f}  {self.fps:.0f} fps"
         if s.get("wave"):
             label += "  WAVE"
+        if s.get("looking"):
+            label += "  LOOKING"
+        if s.get("phone"):
+            label += "  PHONE"
+        if s.get("blink") is not None:
+            label += f"  eyes {'CLOSED' if s.get('eyesClosed') else 'open'} {s['blink']:.2f}"
         cv2.rectangle(frame, (0, 0), (w, 22), (23, 14, 14), -1)
         cv2.putText(frame, label, (8, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 246, 94), 1, cv2.LINE_AA)
 
@@ -247,7 +366,7 @@ def make_app(tracker, rate):
     async def status(_request):
         with tracker.lock:
             body = {**tracker.state, "fps": round(tracker.fps, 1), "camera": str(tracker.camera),
-                    "detector": tracker.detector.name, "clients": len(clients)}
+                    "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else ""), "clients": len(clients)}
         return web.json_response(body, headers={"Access-Control-Allow-Origin": "*"})
 
     async def stream(request):
@@ -305,6 +424,18 @@ def main():
     p.add_argument("--rate", type=float, default=30, help="gaze messages per second")
     p.add_argument("--min-score", type=float, default=0.75, help="face detection confidence")
     p.add_argument("--hold", type=float, default=1.0, help="seconds to keep looking after someone disappears")
+    p.add_argument("--look-yaw", type=float, default=0.25,
+                   help="max |yaw| (nose offset in eye distances) that counts as looking at the eye")
+    p.add_argument("--look-pitch", type=float, nargs=2, default=(0.25, 0.8),
+                   help="nose position between eyes (0) and mouth (1) that counts as looking")
+    p.add_argument("--no-objects", dest="objects", action="store_false",
+                   help="disable person + phone detection (NanoDet)")
+    p.add_argument("--person-score", type=float, default=0.45, help="person detection confidence")
+    p.add_argument("--phone-score", type=float, default=0.4, help="phone detection confidence")
+    p.add_argument("--no-eyes", dest="eyes", action="store_false",
+                   help="disable closed-eye detection (MediaPipe)")
+    p.add_argument("--eyes-closed", type=float, default=0.5,
+                   help="blink score (0 open .. 1 shut) from which the eyes count as closed")
     p.add_argument("--smoothing", type=float, default=10, help="1/s, higher = snappier")
     p.add_argument("--stickiness", type=float, default=1.6, help="bonus for the person already followed")
     p.add_argument("--gain-x", type=float, default=1.0)

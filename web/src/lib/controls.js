@@ -3,6 +3,8 @@ import { createStore } from "./store";
 /** Everything the dashboard can change on the eye display. */
 export const DEFAULT_CONTROLS = {
   behavior: true, // the eye reacts on its own (lib/behavior.js); false = old scene FSM below
+  tuning: {}, // overrides of behavior TUNING (ms / ratio), set from the dashboard
+  perception: "camera", // behavior mode: "camera" (tools/camera/server.py) | "sim" (keyboard / dashboard)
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera
   wsUrl: "ws://localhost:8787",
