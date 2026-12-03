@@ -214,6 +214,7 @@ class Tracker:
                 found = self.object_detector.detect(frame)
                 a = self.args
                 found = [o for o in found if o[1] >= (a.person_score if o[0] == PERSON else a.phone_score)]
+                found += self.phones_near_people(frame, [o for o in found if o[0] == PERSON])
                 with self.lock:
                     self.objects, self.objects_t = found, time.time()
             if self.eyes is not None:
@@ -245,6 +246,26 @@ class Tracker:
             if i == target and pid is not None:
                 with self.lock:
                     self.person_id, self.person_t = pid, now
+
+    def phones_near_people(self, frame, persons):
+        """Second pass for phones: on the full frame (shrunk to 416 px) a phone
+        held 2 m away is a few pixels and NanoDet misses it. Look again in
+        each person's upper body, cropped and enlarged (2 people max), and
+        keep phones the full-frame pass didn't already find."""
+        h, w = frame.shape[:2]
+        out = []
+        for _c, _s, x, y, pw, ph in sorted(persons, key=lambda o: -o[4] * o[5])[:2]:
+            # Upper body, widened: a phone is held in front of the chest / face.
+            cx, side = x + pw / 2, max(pw * 1.3, ph * 0.7)
+            x0, y0 = int(max(0, cx - side / 2)), int(max(0, y - ph * 0.05))
+            x1, y1 = int(min(w, cx + side / 2)), int(min(h, y0 + side))
+            if x1 - x0 < 48 or y1 - y0 < 48:
+                continue
+            for cid, score, bx, by, bw, bh in self.object_detector.detect(
+                frame[y0:y1, x0:x1], classes=(CELL_PHONE,), score=self.args.phone_crop_score
+            ):
+                out.append((cid, score, x0 + bx, y0 + by, bw, bh))
+        return out
 
     def person_target(self, persons, w, h):
         """No face: follow the biggest person, aiming where the head should be.
@@ -591,7 +612,9 @@ def main():
     p.add_argument("--no-objects", dest="objects", action="store_false",
                    help="disable person + phone detection (NanoDet)")
     p.add_argument("--person-score", type=float, default=0.45, help="person detection confidence")
-    p.add_argument("--phone-score", type=float, default=0.4, help="phone detection confidence")
+    p.add_argument("--phone-score", type=float, default=0.4, help="phone detection confidence (full frame)")
+    p.add_argument("--phone-crop-score", type=float, default=0.35,
+                   help="phone confidence in the second pass, on each person's upper body (enlarged)")
     p.add_argument("--no-eyes", dest="eyes", action="store_false",
                    help="disable closed-eye detection (MediaPipe)")
     p.add_argument("--eyes-closed", type=float, default=0.5,

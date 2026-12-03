@@ -4,7 +4,7 @@ import { controlsStore } from "../lib/controls";
 import { createBus, clientId } from "../lib/bus";
 import { attachMouse, attachWebSocket, setGaze, setPressed } from "../lib/gaze";
 import { mediaKind, setMediaShown, setMediaSource } from "../lib/media";
-import { perception, touch } from "../lib/perception";
+import { perception, touch, observedPerson } from "../lib/perception";
 import { noteSignals, noteTransition, peopleStore, watchPeople } from "../lib/people";
 import LayoutSetup from "../components/LayoutSetup";
 import PeopleWall from "../components/PeopleWall";
@@ -138,7 +138,7 @@ export default function EyeView() {
 
   const onTelemetry = (t) => {
     setTelemetry(t);
-    if (!embed && t.behavior) noteSignals(t.behavior.signals, t.behavior.state, perception.personId);
+    if (!embed && t.behavior) noteSignals(t.behavior.signals, t.behavior.state, observedPerson());
     busRef.current?.send({
       type: "telemetry",
       id: clientId,
@@ -151,7 +151,7 @@ export default function EyeView() {
 
   const onBehavior = (b) => {
     busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
-    if (!embed) noteTransition(b, perception.personId); // the wall's tallies
+    if (!embed) noteTransition(b, observedPerson()); // the wall's tallies
     setPhoneAlert(b.state === "Hide" || b.state === "Peek");
   };
 
@@ -167,7 +167,7 @@ export default function EyeView() {
   const wall = !embed && controls.wall !== false && controls.behavior && controls.perception !== "sim";
   useEffect(() => {
     if (!wall) return;
-    return watchPeople(controls.cameraUrl, () => perception.personId);
+    return watchPeople(controls.cameraUrl, () => observedPerson());
   }, [wall, controls.cameraUrl]);
 
   const saveLayout = (layout) => {
