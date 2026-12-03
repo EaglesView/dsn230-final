@@ -230,7 +230,8 @@ k_full = warp_key("PupilFull", FULL_A)
 # Bake the orientation into the mesh: pupil along Blender -Y (= glTF +Z, the
 # web app's forward axis), identity object transform.
 eye.matrix_world.identity()
-me.transform(axis.rotation_difference(Vector((0, -1, 0))).to_matrix().to_4x4(), shape_keys=True)
+EYE_ROT = axis.rotation_difference(Vector((0, -1, 0))).to_matrix()
+me.transform(EYE_ROT.to_4x4(), shape_keys=True)
 me.update()
 FWD = Vector((0, -1, 0))  # pupil axis from now on (glTF +Z)
 
@@ -285,6 +286,196 @@ gnode.node_tree = gltf_out
 gnode.inputs["Thickness"].default_value = CORNEA_THICKNESS
 cornea_me.materials.append(cm)
 print(f"[rig] cornea apex {c_off + rc:.3f}, iris plane {z_i:.3f}, chamber {c_off + rc - z_i:.3f}")
+
+# ---- 3c. Eyelids: the head patch with its lid shape keys ---------------------
+# RealisticEye.blend has a skin patch around the eye ("Head_Plane.002") with
+# three shape keys made by hand: WakeUp (slow sleepy close), Blink (quick close)
+# and CrispedEye (squeezed shut). It is exported as "Lids", in the eye's frame
+# but NOT parented to it: the app turns the eyeball inside a still socket.
+# Its skin shader is procedural (Cycles nodes), which glTF can't carry, so its
+# color and bump are baked to textures first.
+LID_KEYS = ("WakeUp", "Blink", "CrispedEye")
+BAKE_SIZE = 2048
+
+
+def find_lids():
+    for o in bpy.data.objects:
+        keys = o.type == "MESH" and o.data.shape_keys
+        if keys and all(k in keys.key_blocks for k in LID_KEYS):
+            return o
+    return None
+
+
+def route_base_color_to_emission(nt):
+    """Find the Principled BSDF (in nested groups) and make its tree output
+    an Emission of its base color. Only used on the throwaway bake material."""
+    for n in nt.nodes:
+        if n.type == "BSDF_PRINCIPLED":
+            base = n.inputs["Base Color"]
+            em = nt.nodes.new("ShaderNodeEmission")
+            if base.is_linked:
+                nt.links.new(base.links[0].from_socket, em.inputs["Color"])
+            else:
+                em.inputs["Color"].default_value = base.default_value
+            for link in list(n.outputs["BSDF"].links):
+                nt.links.new(em.outputs["Emission"], link.to_socket)
+            return True
+        if n.type == "GROUP" and n.node_tree and route_base_color_to_emission(n.node_tree):
+            return True
+    return False
+
+
+def face_outward(obj, toward):
+    """Consistent normals, facing `toward` (world point: the camera). The
+    modelled patch faces into the head, which renders black with a normal map
+    (and wrong in three.js). Done before baking so the tangent space matches."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    mw = obj.matrix_world
+    nm = mw.to_3x3().inverted().transposed()
+    score = sum(
+        (nm @ f.normal).dot(toward - mw @ f.calc_center_median()) * f.calc_area() for f in bm.faces
+    )
+    if score < 0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return score < 0
+
+
+def planar_uv(obj, layer, toward):
+    """One seamless island: project the rest pose from the camera direction.
+    (The patch faces the camera; the socket's inner faces get stretched UVs,
+    but they are hidden behind the eyeball.) Smart UV gave visible seams."""
+    mw = obj.matrix_world
+    fwd = (toward - mw @ Vector(obj.bound_box[0]).lerp(Vector(obj.bound_box[6]), 0.5)).normalized()
+    right = fwd.cross(Vector((0, 0, 1))).normalized()
+    up = right.cross(fwd).normalized()
+    basis = obj.data.shape_keys.key_blocks["Basis"].data
+    pts = [((mw @ d.co).dot(right), (mw @ d.co).dot(up)) for d in basis]
+    x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    size = max(x1 - x0, y1 - y0) * 1.02
+    for loop in obj.data.loops:
+        x, y = pts[loop.vertex_index]
+        layer.data[loop.index].uv = ((x - x0) / size + 0.01, (y - y0) / size + 0.01)
+
+
+def bake_skin(obj, toward):
+    """Bake the procedural skin to color + normal maps; return a glTF-friendly material."""
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = 4
+    for k in obj.data.shape_keys.key_blocks:
+        if k.name != "Basis":
+            k.value = 0.0
+    # The lid faces have no real UVs (all at 0,0: the shader uses generated
+    # coordinates). Unwrap a new layer for the bake; the shader keeps reading
+    # the original one (active_render) while baking, then it is dropped.
+    me = obj.data
+    original_uv = me.uv_layers.active.name
+    me.uv_layers[original_uv].active_render = True
+    me.uv_layers.new(name="BakeUV")
+    planar_uv(obj, me.uv_layers["BakeUV"], toward)
+    me.uv_layers.active = me.uv_layers["BakeUV"]
+    me.uv_layers[original_uv].active_render = True
+    # Bake the lids closed: open, the upper lid is folded into the socket and
+    # the skin shader darkens that crease, which showed as dark blobs when the
+    # lids close. Only the lids render: no occlusion from the eyeball.
+    for k in me.shape_keys.key_blocks:
+        k.value = 1.0 if k.name == "Blink" else 0.0
+    hidden = [o for o in bpy.data.objects if o is not obj and not o.hide_render]
+    for o in hidden:
+        o.hide_render = True
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.hide_set(False)
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+    src_mat = obj.data.materials[0]
+    nt = src_mat.node_tree
+    target = nt.nodes.new("ShaderNodeTexImage")
+    nt.nodes.active = target
+    bpy.ops.object.select_all(action="DESELECT")
+    obj.hide_set(False)
+    obj.hide_render = False
+    obj.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+    def bake(name, kind, **kw):
+        img = bpy.data.images.new(name, BAKE_SIZE, BAKE_SIZE, alpha=False)
+        if kind == "NORMAL":
+            try:
+                img.colorspace_settings.name = "Non-Color"
+            except TypeError:
+                pass
+        target.image = img
+        bpy.ops.object.bake(type=kind, margin=16, **kw)
+        img.file_format = "PNG"
+        img.pack()
+        return img
+
+    normal = bake("skin_normal", "NORMAL", normal_space="TANGENT")
+    # The skin is 100% subsurface, so a DIFFUSE color bake comes out black:
+    # route its base color into an Emission shader and bake that instead.
+    route_base_color_to_emission(nt)
+    color = bake("skin_color", "EMIT")
+    nt.nodes.remove(target)
+    me.uv_layers.remove(me.uv_layers[original_uv])
+    me.uv_layers["BakeUV"].active_render = True
+    for o in hidden:
+        o.hide_render = False
+    for k in me.shape_keys.key_blocks[1:]:
+        k.value = 0.0
+
+    m = bpy.data.materials.new("Skin")
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    t_col = m.node_tree.nodes.new("ShaderNodeTexImage")
+    t_col.image = color
+    t_nor = m.node_tree.nodes.new("ShaderNodeTexImage")
+    t_nor.image = normal
+    nmap = m.node_tree.nodes.new("ShaderNodeNormalMap")
+    m.node_tree.links.new(t_col.outputs["Color"], b.inputs["Base Color"])
+    m.node_tree.links.new(t_nor.outputs["Color"], nmap.inputs["Color"])
+    m.node_tree.links.new(nmap.outputs["Normal"], b.inputs["Normal"])
+    b.inputs["Roughness"].default_value = 0.55
+    return m
+
+
+lids = find_lids()
+if lids is not None:
+    # Same mapping as the eye: original sphere space, then pupil -> -Y.
+    to_eye = (
+        EYE_ROT.to_4x4()
+        @ old.matrix_world.inverted()
+        @ lids.matrix_world
+    )
+    flipped = face_outward(lids, camera.matrix_world.translation)
+    print(f"[rig] lids: normals {'flipped to face out' if flipped else 'already face out'}")
+    skin = bake_skin(lids, camera.matrix_world.translation)  # before moving it: the shader uses object coordinates
+    lids.animation_data_clear()
+    if lids.data.shape_keys.animation_data:
+        lids.data.shape_keys.animation_data_clear()
+    lids.data.transform(to_eye, shape_keys=True)
+    lids.matrix_world.identity()
+    # The closed shapes were modelled over the plain sphere: the cornea dome
+    # pokes through them. The app flattens the cornea as the lids close
+    # (models.js setLids) rather than deforming the shapes here, because blends
+    # of shape keys would cut into the dome anyway.
+    lids.data.materials.clear()
+    lids.data.materials.append(skin)
+    lids.data.update()
+    for k in lids.data.shape_keys.key_blocks[1:]:
+        k.value = 0.0
+        k.slider_min, k.slider_max = 0.0, 1.0
+    lids.name = "Lids"
+    print(f"[rig] lids: {len(lids.data.vertices)} verts, keys {[k.name for k in lids.data.shape_keys.key_blocks[1:]]}")
+else:
+    print("[rig] no eyelid mesh (WakeUp/Blink/CrispedEye) in this file: eye only")
 
 # ---- 4. One action per FSM state, each on its own NLA track -----------------
 shape_keys = me.shape_keys
@@ -390,6 +581,8 @@ old.hide_set(True)
 bpy.ops.object.select_all(action="DESELECT")
 eye.select_set(True)
 cornea.select_set(True)
+if lids is not None:
+    lids.select_set(True)
 bpy.context.view_layer.objects.active = eye
 bpy.ops.export_scene.gltf(
     filepath=OUT_GLB,
@@ -403,7 +596,7 @@ bpy.ops.export_scene.gltf(
     export_image_format="WEBP",
     export_image_quality=92,
     export_morph=True,
-    export_morph_normal=False,  # vertices slide within the iris disc: normals barely change
+    export_morph_normal=True,  # the lids fold a lot (the iris keys barely change normals)
     export_animations=True,
     export_animation_mode="NLA_TRACKS",
     export_force_sampling=True,

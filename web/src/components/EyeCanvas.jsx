@@ -77,6 +77,9 @@ function EyeCanvasInner({ controls, onTelemetry, className = "relative w-full h-
               press: eye.handles.applyPress ? eye.press : null,
               media: eye.handles.setMedia ? eye.mediaK : null,
               wave: eye.handles.applyWave ? eye.waveK : null,
+              behavior: eye.signals
+                ? { state: eye.machine.state, age: now - eye.machine.since, signals: { ...eye.signals } }
+                : null,
             });
             frames = 0;
             fpsStart = now;

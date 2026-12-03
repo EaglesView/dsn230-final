@@ -5,6 +5,9 @@ import { gaze } from "../lib/gaze";
 import { MODELS } from "./models";
 import { PupilMedia } from "./PupilMedia";
 import { media } from "../lib/media";
+import { initialMachine, step } from "../lib/behavior";
+import { EyeAnimator, noise1 } from "../lib/animator";
+import { perception, simFrame } from "../lib/perception";
 
 const TONE_MAPPING = {
   none: THREE.NoToneMapping,
@@ -37,20 +40,25 @@ const STATE_PUPIL = {
   Error: 0.95,
 };
 
+// Rim light per behavior state (lib/behavior.js), subtle on the skin.
+const BEHAVIOR_COLOR = {
+  Boot: 0x333344,
+  Offline: 0x2570d4,
+  Sleep: 0x30304a,
+  Waking: 0x5ef6ff,
+  Follow: 0x5ef6ff,
+  Inspect: 0x9d2bf5,
+  SnapBack: 0x5ef6ff,
+  Reveal: 0x1ded83,
+  Hide: 0xfb932e,
+  Peek: 0xfb932e,
+  Flinch: 0xf75049,
+  Sulk: 0xf75049,
+  FallAsleep: 0x30304a,
+};
+
 const FORWARD = new THREE.Vector3(0, 0, 1); // the model's iris faces +Z
 const IDLE_AFTER_MS = 4000;
-
-/** Smooth 1D value noise in -1..1. */
-function noise1(x) {
-  const hash = (n) => {
-    const s = Math.sin(n * 127.1) * 43758.5453;
-    return (s - Math.floor(s)) * 2 - 1;
-  };
-  const i = Math.floor(x);
-  const t = x - i;
-  const k = t * t * (3 - 2 * t);
-  return hash(i) * (1 - k) + hash(i + 1) * k;
-}
 
 export class EyeScene {
   constructor({ renderer, PMREMGenerator }) {
@@ -62,9 +70,14 @@ export class EyeScene {
     this.camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
     this.camera.position.set(0, 0, 6);
 
-    // The eye rotates inside this pivot; the model's center is at the origin.
+    // head: what Inspect moves and scales (eyeball + lids together).
+    // pivot: the eyeball turns inside it; the lids stay still around it.
+    this.head = new THREE.Group();
     this.pivot = new THREE.Group();
-    this.scene.add(this.pivot);
+    this.head.add(this.pivot);
+    this.scene.add(this.head);
+    this.viewDistance = 6; // camera distance for a landscape screen
+    this.size = [0, 0];
 
     this.key = new THREE.DirectionalLight(0xffffff, 1.2);
     this.key.position.set(2, 3, 5);
@@ -79,6 +92,7 @@ export class EyeScene {
     this.goal = new THREE.Quaternion();
     this.dir = new THREE.Vector3();
     this.identity = new THREE.Quaternion();
+    this.eyePos = new THREE.Vector3();
     this.rimGoal = new THREE.Color(STATE_COLOR.Idle);
 
     this.wander = { x: 0, y: 0, next: 0 };
@@ -94,6 +108,13 @@ export class EyeScene {
     this.mixer = null;
     this.clips = {};
     this.playing = null;
+
+    // Behavior (lib/behavior.js) -> animator -> lids, gaze, zoom, pupil.
+    this.machine = initialMachine(performance.now());
+    this.animator = new EyeAnimator();
+    this.signals = null;
+    this.look = null; // last animator output
+    this.linger = { x: 0, y: 0 };
 
     this.#buildDebug();
   }
@@ -113,6 +134,12 @@ export class EyeScene {
     this.handles = def.setup(gltf.scene) ?? {};
     this.model = gltf.scene;
     this.pivot.add(this.model);
+    // The lids belong to the head, not to the turning eyeball.
+    if (this.handles.lids) {
+      this.head.attach(this.handles.lids);
+      this.viewDistance = 4.2; // frame the eye and the skin around it, not the patch's edges
+      this.resize(...this.size);
+    }
 
     // Clips named after an FSM state ("Idle", "Scene1", "Error", ...) play
     // when that state is active — name the Blender actions that way.
@@ -124,7 +151,8 @@ export class EyeScene {
   #playStateClip(state) {
     if (!this.mixer) return;
     // Auto mode: the Blender clip for this state drives the pupil.
-    const clip = this.controls.pupilAuto ? this.clips[state] : null;
+    // Behavior mode: the animator drives the pupil, no clips.
+    const clip = this.controls.pupilAuto && !this.controls.behavior ? this.clips[state] : null;
     const next = clip ? this.mixer.clipAction(clip) : null;
     if (next === this.playing) return;
     this.playing?.fadeOut(0.4);
@@ -141,7 +169,7 @@ export class EyeScene {
     this.scene.environmentIntensity = c.envIntensity;
     if (c.background === "transparent") r.setClearColor(0x000000, 0);
     else r.setClearColor(BACKGROUND[c.background] ?? BACKGROUND.void, 1);
-    this.rimGoal.set(STATE_COLOR[c.fsm] ?? STATE_COLOR.Idle);
+    if (!c.behavior) this.rimGoal.set(STATE_COLOR[c.fsm] ?? STATE_COLOR.Idle);
     this.debug.visible = !!c.debug;
     this.#playStateClip(c.fsm);
     this.axes.visible = !!c.debug;
@@ -149,10 +177,12 @@ export class EyeScene {
 
   resize(width, height) {
     if (!width || !height) return;
+    this.size = [width, height];
     const aspect = width / height;
     this.camera.aspect = aspect;
     // Keep the whole eye in frame on portrait screens.
-    this.camera.position.z = aspect < 1 ? 6 / aspect : 6;
+    const d = this.viewDistance;
+    this.camera.position.z = aspect < 1 ? d / aspect : d;
     this.camera.updateProjectionMatrix();
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height, false);
@@ -163,23 +193,41 @@ export class EyeScene {
     const c = this.controls;
     const now = performance.now();
 
+    // 0. Behavior: perception -> state machine -> animation targets.
+    let look = null;
+    if (c.behavior) {
+      if (perception.source !== "camera") simFrame(now);
+      this.signals = perception.signals.read(now);
+      this.machine = step(this.machine, this.signals, now);
+      look = this.animator.update(this.machine, now, dt, gaze);
+      this.look = look;
+      this.rimGoal.set(BEHAVIOR_COLOR[this.machine.state] ?? BEHAVIOR_COLOR.Offline);
+    }
+
     // 1. Pick the gaze target in NDC.
     let x = gaze.x;
     let y = gaze.y;
-    if (c.fsm === "Boot" || c.fsm === "Connecting") {
+    if (look) {
+      if (look.gaze === "target") this.linger = { x, y };
+      else if (look.gaze === "linger") ({ x, y } = this.linger);
+      else if (look.gaze === "away") {
+        x = look.away * 0.75;
+        y = -0.45;
+      } else if (look.gaze === "rest") {
+        x = 0;
+        y = -0.15;
+      } else ({ x, y } = this.#wander(now));
+      // A closed eye looks ahead: the cornea must stay under the lids.
+      const closed = Math.min(1, look.lids.wake + look.lids.blink + look.lids.crisp);
+      x *= 1 - 0.8 * closed;
+      y *= 1 - 0.8 * closed;
+    } else if (c.fsm === "Boot" || c.fsm === "Connecting") {
       x = 0;
       y = -0.6; // drowsy: looks down until the system is up
     } else if (c.idleWander && now - gaze.lastInput > IDLE_AFTER_MS) {
-      // Saccades: hop to a new random point every 0.8–2.6 s.
-      if (now > this.wander.next) {
-        this.wander.x = (Math.random() * 2 - 1) * 0.7;
-        this.wander.y = (Math.random() * 2 - 1) * 0.5;
-        this.wander.next = now + 800 + Math.random() * 1800;
-      }
-      x = this.wander.x;
-      y = this.wander.y;
+      ({ x, y } = this.#wander(now));
     }
-    if (c.fsm === "Error") {
+    if (!look && c.fsm === "Error") {
       x += (Math.random() - 0.5) * 0.08;
       y += (Math.random() - 0.5) * 0.08;
     }
@@ -192,24 +240,38 @@ export class EyeScene {
     this.raycaster.ray.intersectPlane(this.plane, this.target);
 
     // 3. Aim, clamped to the max angle, with frame-rate independent easing.
-    this.dir.copy(this.target).sub(this.pivot.position).normalize();
+    this.dir.copy(this.target).sub(this.pivot.getWorldPosition(this.eyePos)).normalize();
     this.goal.setFromUnitVectors(FORWARD, this.dir);
     const angle = FORWARD.angleTo(this.dir);
     const max = THREE.MathUtils.degToRad(c.maxAngle ?? 40);
     if (angle > max) this.goal.copy(this.identity).slerp(this.goal, max / angle);
-    this.pivot.quaternion.slerp(this.goal, 1 - Math.exp(-(c.followSpeed ?? 8) * dt));
+    const speed = look?.gazeSpeed ?? c.followSpeed ?? 8;
+    this.pivot.quaternion.slerp(this.goal, 1 - Math.exp(-speed * dt));
+
+    // 3b. Inspect: the whole eye comes closer, toward the person, head tilted.
+    //     Flinch: a short shake.
+    const zoom = look?.zoom ?? 1;
+    const k = zoom - 1;
+    this.head.scale.setScalar(zoom);
+    this.head.position.set(this.output.x * k * 0.8, this.output.y * k * 0.5, 0);
+    this.head.rotation.z = -this.output.x * k * 0.25;
+    if (look?.shake) this.head.position.x += Math.sin(this.time * 90) * 0.03 * look.shake;
+    this.handles.setLids?.(look?.lids ?? { wake: 0, blink: 0, crisp: 0 });
     this.output.x = x;
     this.output.y = y;
 
     // 4. Lighting follows the FSM state.
     this.rim.color.lerp(this.rimGoal, 1 - Math.exp(-4 * dt));
-    this.rim.intensity = c.fsm === "Error" ? 25 + Math.sin(this.time * 12) * 15 : 25;
+    this.rim.intensity = !look && c.fsm === "Error" ? 25 + Math.sin(this.time * 12) * 15 : 25;
 
     // 5. Pupil: the state's clip if there is one, else a per-state target
     //    + slow noise ("breathing"), or the manual value from the dashboard.
     this.mixer?.update(dt);
     if (this.handles.setPupil) {
-      if (c.pupilAuto && this.playing) {
+      if (look && c.pupilAuto) {
+        this.pupil = look.pupil;
+        this.handles.setPupil(this.pupil);
+      } else if (c.pupilAuto && this.playing) {
         this.pupil = this.handles.getPupil();
       } else {
         const goal = c.pupilAuto
@@ -236,8 +298,10 @@ export class EyeScene {
     const mediaGoal = media.shown ? 1 : 0;
     this.mediaK += (mediaGoal - this.mediaK) * (1 - Math.exp(-(mediaGoal > this.mediaK ? 10 : 6) * dt));
     if (this.mediaK < 1e-3 && !media.shown) this.mediaK = 0;
-    this.pupilMedia.update(dt, this.mediaK > 0);
-    this.handles.setMedia?.(this.pupilMedia.texture, this.pupilMedia.aspect, this.mediaK, c.mediaSize ?? 0.2);
+    // Reveal (stared at for 10 s) fades the media in slowly, on top of F.
+    const shownK = Math.max(this.mediaK, look?.reveal ?? 0);
+    this.pupilMedia.update(dt, shownK > 0);
+    this.handles.setMedia?.(this.pupilMedia.texture, this.pupilMedia.aspect, shownK, c.mediaSize ?? 0.2);
     // 8. Camera: the followed person waves -> open the pupil a little.
     //    Fast in, gentle out; the state clip keeps running underneath.
     const waveGoal = gaze.waving ? 1 : 0;
@@ -248,6 +312,16 @@ export class EyeScene {
     this.handles.applyPress?.(this.press);
     if (this.debug.visible) this.#updateDebug();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Saccades: hop to a new random point every 0.8–2.6 s. */
+  #wander(now) {
+    if (now > this.wander.next) {
+      this.wander.x = (Math.random() * 2 - 1) * 0.7;
+      this.wander.y = (Math.random() * 2 - 1) * 0.5;
+      this.wander.next = now + 800 + Math.random() * 1800;
+    }
+    return { x: this.wander.x, y: this.wander.y };
   }
 
   dispose() {

@@ -28,7 +28,8 @@ export const MODELS = {
  * dump/Blender assets/RealisticEye.blend.
  *
  * Already in the app's conventions (pupil on +Z, centered, radius ~1).
- * Two meshes: "Eye" (sclera + flat recessed iris, PBR maps) and "Cornea"
+ * Meshes: "Lids" (skin around the eye with the WakeUp / Blink / CrispedEye
+ * shape keys, baked skin maps), "Eye" (sclera + flat recessed iris, PBR maps) and "Cornea"
  * (clear dome: transmission, IOR 1.376, thickness -> real refraction). The
  * pupil is morph targets — PupilDilate / PupilConstrict (+ PupilFull for the
  * press) — that slide the
@@ -57,8 +58,35 @@ function setupRealistic(root) {
   const first = slots[0];
 
   const screen = createMediaDisc(root);
+  const lids = findLids(root);
+  const cornea = findCornea(root);
 
   return {
+    /**
+     * The eyelid mesh ("Lids", skin around the eye) or null. It must NOT turn
+     * with the eyeball: EyeScene moves it out of the gaze pivot.
+     */
+    lids: lids?.mesh ?? null,
+    /**
+     * Eyelid shape keys, each 0 (open) .. 1: wake = slow sleepy close,
+     * blink = quick close, crisp = squeezed shut (see lib/animator.js).
+     */
+    setLids: lids
+      ? ({ wake, blink, crisp }) => {
+          const w = lids.mesh.morphTargetInfluences;
+          w[lids.wake] = wake;
+          w[lids.blink] = blink;
+          w[lids.crisp] = crisp;
+          // The lids were modelled over a plain sphere: the cornea dome would
+          // poke through them as they close. Flatten it toward its rim (the
+          // limbus stays put), fully inside the eyeball when shut.
+          if (cornea) {
+            const s = 1 - 0.55 * Math.min(1, 3 * (wake + blink + crisp));
+            cornea.mesh.scale.z = s;
+            cornea.mesh.position.z = cornea.rim * (1 - s);
+          }
+        }
+      : null,
     /**
      * Show `tex` (aspect = width / height) on the media disc. k = 0..1 opens
      * the disc like a shutter; size = disc radius in eye radii. Independent
@@ -108,6 +136,39 @@ function setupRealistic(root) {
       }
     },
   };
+}
+
+/** The clear dome over the iris, and the height of its rim (limbus) on +Z. */
+function findCornea(root) {
+  let mesh = null;
+  root.traverse((o) => {
+    if (o.isMesh && o.material?.name === "Cornea") mesh = o;
+  });
+  if (!mesh) return null;
+  mesh.geometry.computeBoundingBox();
+  return { mesh, rim: mesh.geometry.boundingBox.min.z };
+}
+
+/** The eyelid mesh exported by rig_pupil.py, with its three shape keys. */
+function findLids(root) {
+  let mesh = null;
+  root.traverse((o) => {
+    if (o.isMesh && o.morphTargetDictionary?.WakeUp !== undefined) mesh = o;
+  });
+  if (!mesh) return null;
+  const d = mesh.morphTargetDictionary;
+  mesh.morphTargetInfluences.fill(0);
+  // Skin: a little sheen reads as soft skin under the projector light.
+  const m = mesh.material;
+  if (m) {
+    m.roughness = 0.6;
+    if ("sheen" in m) {
+      m.sheen = 0.4;
+      m.sheenRoughness = 0.6;
+      m.sheenColor?.set(0xffd2c0);
+    }
+  }
+  return { mesh, wake: d.WakeUp, blink: d.Blink, crisp: d.CrispedEye };
 }
 
 /**

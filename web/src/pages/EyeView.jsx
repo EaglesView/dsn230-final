@@ -4,6 +4,7 @@ import { controlsStore } from "../lib/controls";
 import { createBus, clientId } from "../lib/bus";
 import { attachMouse, attachWebSocket, setGaze, setPressed } from "../lib/gaze";
 import { mediaKind, setMediaShown, setMediaSource } from "../lib/media";
+import { perception, touch } from "../lib/perception";
 
 /**
  * The display: full-screen eye. Meant for the projector / screen.
@@ -63,6 +64,31 @@ export default function EyeView() {
     };
   }, []);
 
+  // Rehearsal without a camera (behavior mode): 1 = someone present,
+  // 2 = looking at the eye, P = phone, hold T = touch (works with the camera too).
+  useEffect(() => {
+    const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+    const sim = perception.sim;
+    const down = (e) => {
+      if (typing(e) || e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === "1") sim.present = !sim.present;
+      if (k === "2") sim.looking = !sim.looking;
+      if (k === "p") sim.phone = !sim.phone;
+      if (k === "t") touch(true);
+    };
+    const up = (e) => e.key.toLowerCase() === "t" && touch(false);
+    const blur = () => touch(false);
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+
   // What the pupil shows.
   useEffect(() => {
     const { mediaSource, mediaUrl } = controls;
@@ -73,6 +99,9 @@ export default function EyeView() {
 
   // Input source. The camera takes over during its FSM state (see cameraState).
   const input = controls.cameraState && controls.fsm === controls.cameraState ? "camera" : controls.input;
+  useEffect(() => {
+    perception.source = input === "camera" ? "camera" : "sim";
+  }, [input]);
   useEffect(() => {
     if (input === "mouse") return attachMouse();
     if (input === "esp32") return attachWebSocket(controls.wsUrl, setWsStatus);
@@ -101,7 +130,22 @@ export default function EyeView() {
           <p>ID       {clientId}</p>
           <p>RENDU    {telemetry.backend}</p>
           <p>FPS      {telemetry.fps}</p>
-          <p>ÉTAT     {controls.fsm}</p>
+          {controls.behavior && telemetry.behavior ? (
+            <>
+              <p>ÉTAT     {telemetry.behavior.state}  ({(telemetry.behavior.age / 1000).toFixed(1)} s)</p>
+              <p>
+                SIGNAUX  {Object.entries(telemetry.behavior.signals)
+                  .filter(([, v]) => v === true)
+                  .map(([k]) => k)
+                  .join(" ") || "—"}
+              </p>
+              <p>
+                SIMUL.   {perception.source === "sim" ? "1 présent · 2 regarde · P tél. · T toucher" : "caméra · T toucher"}
+              </p>
+            </>
+          ) : (
+            <p>ÉTAT     {controls.fsm}</p>
+          )}
           <p>ENTRÉE   {input}{input === "esp32" || input === "camera" ? ` (${wsStatus})` : ""}</p>
           <p>
             REGARD   {telemetry.gaze[0].toFixed(2)}, {telemetry.gaze[1].toFixed(2)}

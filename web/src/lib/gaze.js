@@ -12,6 +12,7 @@
  *            {"media": true|false} to show the image/video in the pupil
  */
 import { setMediaShown } from "./media";
+import { cameraFrame, touch } from "./perception";
 
 export const gaze = { x: 0, y: 0, lastInput: 0, pressed: false, waving: false };
 
@@ -69,6 +70,10 @@ export function attachWebSocket(url, onStatus = () => {}) {
         if (typeof d.press === "boolean") setPressed(d.press);
         if (typeof d.media === "boolean") setMediaShown(d.media);
         if (typeof d.wave === "boolean") gaze.waving = d.wave; // camera: followed person waves
+        // Behavior machine: camera frames ({present, size, looking, phone}) and
+        // the touch sensor ({touch: bool}, forwarded from USB serial).
+        if (typeof d.present === "boolean") cameraFrame(d);
+        else if (typeof d.touch === "boolean") touch(d.touch);
         const [x, y] = Array.isArray(d.gaze) ? d.gaze : [d.x, d.y];
         if (Number.isFinite(x) && Number.isFinite(y)) setGaze(x, y);
       } catch {

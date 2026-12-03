@@ -2,6 +2,7 @@ import { createStore } from "./store";
 
 /** Everything the dashboard can change on the eye display. */
 export const DEFAULT_CONTROLS = {
+  behavior: true, // the eye reacts on its own (lib/behavior.js); false = old scene FSM below
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera
   wsUrl: "ws://localhost:8787",
