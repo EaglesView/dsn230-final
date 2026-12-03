@@ -13,6 +13,8 @@ export function useAdminBus() {
   const [history, setHistory] = useState({ x: [], y: [] });
   const primaryRef = useRef(null);
   const knownRef = useRef(new Set()); // ids already announced in the log
+  const fileRef = useRef(null); // last media file, re-sent to displays that join later
+  const [transitions, setTransitions] = useState([]); // behavior state changes, newest first
 
   useEffect(() => {
     const bus = createBus();
@@ -23,6 +25,7 @@ export function useAdminBus() {
     const off = bus.on((m) => {
       if (m.type === "hello") {
         bus.send({ type: "controls", controls: controlsStore.get() });
+        if (fileRef.current) bus.send({ type: "mediaFile", file: fileRef.current });
         if (!knownRef.current.has(m.id)) {
           knownRef.current.add(m.id);
           log(`Affichage connecté: ${m.id} (${m.role})`, "ok");
@@ -41,6 +44,11 @@ export function useAdminBus() {
             }));
           }
         }
+      }
+      // Behavior transitions: only from the main display (the preview runs its own copy).
+      if (m.type === "behaviorState" && (primaryRef.current ?? m.id) === m.id) {
+        setTransitions((t) => [{ state: m.state, prev: m.prev, at: m.at }, ...t].slice(0, 40));
+        if (m.prev) log(`[COMPORTEMENT] ${m.prev} → ${m.state}`, m.state === "Offline" ? "warn" : "ok");
       }
       if (m.type === "bye") {
         if (knownRef.current.delete(m.id)) log(`Affichage déconnecté: ${m.id}`, "warn");
@@ -77,5 +85,28 @@ export function useAdminBus() {
   }, []);
 
   const sendGaze = (x, y) => busRef.current?.send({ type: "gaze", x, y });
-  return { displays: Object.values(displays), history, sendGaze };
+  const sendPress = (down) => busRef.current?.send({ type: "press", down });
+  const sendMedia = (show) => busRef.current?.send({ type: "media", show });
+  const sendMediaFile = (file) => {
+    fileRef.current = file;
+    busRef.current?.send({ type: "mediaFile", file });
+  };
+  const sendForce = (state) => busRef.current?.send({ type: "behaviorForce", state });
+  const sendSim = (sim) => busRef.current?.send({ type: "sim", sim });
+  const sendTouch = (down) => busRef.current?.send({ type: "touch", down });
+  const list = Object.values(displays);
+  const main = list.find((d) => d.id === primaryRef.current) ?? list.find((d) => d.role === "display") ?? list[0];
+  return {
+    displays: list,
+    history,
+    behavior: main?.behavior ?? null,
+    transitions,
+    sendGaze,
+    sendPress,
+    sendMedia,
+    sendMediaFile,
+    sendForce,
+    sendSim,
+    sendTouch,
+  };
 }

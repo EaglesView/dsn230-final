@@ -3,7 +3,7 @@ import Stat from "../ui/Stat";
 import Sparkline from "../ui/Sparkline";
 import Badge from "../ui/Badge";
 
-export default function OverviewSection({ controls, displays, history }) {
+export default function OverviewSection({ controls, displays, history, stateLabel }) {
   const main = displays.find((d) => d.role === "display") ?? displays[0];
   return (
     <div id="apercu" className="scroll-mt-24 grid grid-cols-1 xl:grid-cols-5 gap-4">
@@ -11,7 +11,11 @@ export default function OverviewSection({ controls, displays, history }) {
         <Stat label="Affichages" value={displays.filter((d) => d.role === "display").length} sub={`${displays.length} au total`} color="success" />
         <Stat label="FPS" value={main?.fps ?? "—"} sub={main ? main.id : "aucun affichage"} color="secondary" />
         <Stat label="Rendu" value={(main?.backend ?? controls.backend).split(" ")[0].toUpperCase()} sub={main?.backend ?? "demandé"} color="accent" />
-        <Stat label="État FSM" value={controls.fsm} color={controls.fsm === "Error" ? "primary" : "legendary"} />
+        <Stat
+          label={controls.behavior ? "Comportement" : "État FSM"}
+          value={stateLabel ?? controls.fsm}
+          color={controls.fsm === "Error" && !controls.behavior ? "primary" : "legendary"}
+        />
         <Stat label="Entrée" value={controls.input.toUpperCase()} sub={controls.input === "esp32" ? controls.wsUrl : "temporaire"} color="rare" />
       </div>
 

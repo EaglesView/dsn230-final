@@ -1,0 +1,89 @@
+# tools/camera — suivi des gens par caméra
+
+Petit serveur Python: OpenCV repère les visages devant la caméra, choisit la personne
+la plus proche et envoie à l'oeil où regarder, en WebSocket, dans le même JSON que le
+pont ESP32 (`{"x", "y"}` entre -1 et 1). Personne → il envoie le centre.
+
+## Pourquoi sur le PC et pas sur l'ESP32
+
+L'ESP32 classique n'a pas d'hôte USB (il ne peut pas lire une webcam USB), il a
+~520 Ko de RAM, et il est déjà occupé par le Bluetooth de la Wiimote. Un ESP32-S3
+avec son propre module caméra peut faire une détection de visage basique, mais à
+basse résolution et peu d'images/s. Le PC fait 18–20 images/s en 640×480 sans effort
+(limité par la caméra, pas par le processeur).
+
+## Installation (une fois)
+
+```bash
+python3 -m venv tools/camera/.venv
+tools/camera/.venv/bin/pip install -r tools/camera/requirements.txt
+```
+
+Les modèles sont dans le dépôt (OpenCV Zoo):
+
+- `models/face_detection_yunet_2023mar.onnx` (YuNet, MIT): visages + 5 points (yeux,
+  nez, bouche) qui donnent l'orientation de la tête → `looking`. S'il manque: détecteur
+  Haar d'OpenCV (moins fiable, pas d'orientation).
+- `models/object_detection_nanodet_2022nov.onnx` (NanoDet-Plus, Apache 2.0, 4 Mo):
+  **personnes** (même de dos, de profil ou loin) et **téléphones**. Il tourne dans son
+  propre fil (~35 ms par image) pour ne pas ralentir le suivi des visages. Source:
+  https://huggingface.co/opencv/object_detection_nanodet
+
+## Lancer
+
+```bash
+tools/camera/.venv/bin/python tools/camera/server.py          # ou: cd web && npm run camera
+tools/camera/.venv/bin/python tools/camera/server.py --list   # lister les caméras
+```
+
+- La caméra USB est choisie automatiquement (la première qui n'est pas « Integrated »),
+  sinon `--camera /dev/video2`.
+- Aperçu annoté: http://localhost:8787/ — flux pour l'oeil: `ws://localhost:8787`.
+- Dans l'admin, panneau **Comportement**: perception **Caméra** (par défaut). L'oeil se
+  connecte au serveur tout seul. Pour vérifier en direct: `cd web && npm run fsm:camera`
+  affiche les changements d'état dans le terminal.
+
+## Ce que le serveur envoie (~30 fois/s)
+
+`{"x", "y", "present", "count", "faces", "persons", "size", "looking", "phone", "wave"}`
+
+- `present`: un visage **ou** une personne est suivi (relâché `--hold` s après sa disparition).
+- `size`: largeur du visage / largeur de l'image (sans visage: estimée à 30 % de la
+  largeur de la personne). L'oeil se réveille à 12 % (réglable: **Taille « proche »**),
+  ou si quelqu'un le fixe 2 s de plus loin.
+- `looking`: un visage est tourné vers la caméra (`--look-yaw`, `--look-pitch`).
+- `phone`: un téléphone est détecté (`--phone-score`).
+- `eyesClosed`, `blink`: les yeux de la personne suivie sont fermés (MediaPipe, optionnel).
+
+`http://localhost:8787/face.jpg`: recadrage du visage suivi (256×256, en miroir), pour la
+**Révélation** (le visage dans la pupille). L'oeil le demande ~10 fois/s pendant qu'on le
+fixe; le serveur ne recadre que pendant ces demandes. La personne qui **regarde** l'oeil
+est suivie en priorité (`--look-bonus`), c'est donc son visage qui apparaît.
+
+## Réglages utiles
+
+| Option | Défaut | Effet |
+|--------|--------|-------|
+| `--hold` | 1.0 s | temps avant de revenir au centre quand la personne disparaît |
+| `--smoothing` | 10 | lissage (1/s), plus haut = plus vif |
+| `--stickiness` | 1.6 | garde la même personne tant qu'une autre n'est pas nettement plus proche |
+| `--gain-x`, `--gain-y` | 1.0 | amplitude du regard |
+| `--offset-y` | 0 | décale le regard vers le haut (+) ou le bas (−) selon la hauteur de la caméra |
+| `--no-mirror` | (miroir) | par défaut l'image est inversée: la caméra fait face au public, comme l'oeil |
+| `--look-yaw` | 0.25 | décalage max du nez (en écarts d'yeux) qui compte comme « regarde l'oeil » (~25°) |
+| `--look-pitch` | 0.25 0.8 | position du nez entre les yeux (0) et la bouche (1) qui compte comme « regarde » |
+| `--person-score` | 0.45 | confiance minimale pour une personne |
+| `--phone-score` | 0.4 | confiance minimale pour un téléphone (plus haut = moins de fausses alertes) |
+| `--no-objects` | (activé) | désactiver la détection personnes + téléphones |
+| `--host 0.0.0.0` | localhost | servir le réseau local (l'aperçu devient visible sur le réseau) |
+
+## Limites
+
+- `looking` mesure l'orientation de la **tête**, pas des yeux: quelqu'un qui garde la
+  tête droite mais regarde ailleurs compte comme « regarde ». La caméra doit être placée
+  près de l'oeil (écran / projection) pour que « vers la caméra » = « vers l'oeil ».
+- Téléphone: détecté s'il est assez grand dans l'image (tenu levé, à 1–3 m). Un objet
+  sombre et rectangulaire peut parfois passer pour un téléphone; l'oeil demande 0,5 s de
+  détection continue avant de se cacher.
+- Les images ne sont jamais enregistrées sur disque (ni le flux, ni le recadrage du visage);
+  l'aperçu et `/face.jpg` ne sont servis qu'en local par défaut.
