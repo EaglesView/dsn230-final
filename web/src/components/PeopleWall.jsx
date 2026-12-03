@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { peopleStore, photoUrl } from "../lib/people";
-import { dossier, formatDuration, subjectLabel } from "../lib/dossier";
+import { assessment, formatShort } from "../lib/dossier";
 
 /**
  * The wall of people the eye has met, around (never over) the eye's area.
@@ -12,7 +12,7 @@ import { dossier, formatDuration, subjectLabel } from "../lib/dossier";
  *
  * rect: the eye's area { x, y, w, h } in fractions of the screen.
  */
-const ASPECT = 1.5; // card height / width
+const ASPECT = 1.62; // card height / width
 const SCALES = [1, 0.85, 0.72, 0.6];
 
 export default function PeopleWall({ rect }) {
@@ -36,10 +36,10 @@ export default function PeopleWall({ rect }) {
       `}</style>
       {enabled && ordered.length === 0 && (
         <p
-          className="absolute font-mono text-xs tracking-[0.3em] text-secondary/40 uppercase"
+          className="absolute font-serif text-sm tracking-[0.3em] text-success/50 uppercase"
           style={freeLabelPos(rect)}
         >
-          Mémoire vide — en attente d'un premier visage
+          MÉMOIRE VIDE · EN ATTENTE
         </p>
       )}
       {ordered.slice(0, layout.cells.length).map((p, i) => (
@@ -54,8 +54,8 @@ export default function PeopleWall({ rect }) {
         />
       ))}
       {ordered.length > layout.cells.length && (
-        <p className="absolute bottom-2 right-3 font-mono text-[10px] text-foreground/30">
-          + {ordered.length - layout.cells.length} en mémoire
+        <p className="absolute bottom-2 right-3 font-serif text-xs uppercase tracking-widest text-success/40">
+          +{ordered.length - layout.cells.length} EN MÉMOIRE
         </p>
       )}
     </div>
@@ -65,58 +65,43 @@ export default function PeopleWall({ rect }) {
 function Card({ person, stats = {}, current, base, cell, w }) {
   const to = `translate(${cell.x}px, ${cell.y}px)`;
   const met = new Date(person.firstSeen).toTimeString().slice(0, 5);
-  const chips = [];
-  if (stats.reveals) chips.push(`fixé ${formatDuration(stats.longestStare || 0)}`);
-  if (stats.touches) chips.push(`touché ×${stats.touches}`);
-  if (stats.phones) chips.push("téléphone");
-  if (stats.inspected) chips.push("inspecté");
-  if (stats.eyesClosed) chips.push(`yeux fermés ×${stats.eyesClosed}`);
+  const { facts, verdict, good } = assessment(person, stats);
+  // One color per card: green = good, red = bad (theme success / primary).
+  const ink = good ? "text-success" : "text-primary";
+  const edge = good ? "border-success/60" : "border-primary/60";
   return (
     <article
-      className={`absolute top-0 left-0 flex flex-col border bg-background/85 font-mono text-foreground/85 transition-transform duration-700 ease-out ${
-        current ? "border-secondary shadow-[0_0_24px_rgba(94,246,255,0.35)]" : "border-primary/40"
+      className={`absolute top-0 left-0 flex flex-col border bg-black/80 font-serif uppercase leading-tight transition-transform duration-700 ease-out ${ink} ${
+        current ? (good ? "border-success shadow-[0_0_18px_rgba(29,237,131,0.35)]" : "border-primary shadow-[0_0_18px_rgba(247,80,73,0.35)]") : edge
       }`}
-      style={{
-        width: w,
-        height: w * ASPECT,
-        transform: to,
-        "--to": to,
-        animation: "card-in 0.9s ease-out",
-        fontSize: Math.max(9, w / 17),
-      }}
+      style={{ width: w, height: w * ASPECT, transform: to, "--to": to, animation: "card-in 0.9s ease-out", fontSize: Math.max(9, w / 11) }}
     >
       <div className="relative w-full aspect-square overflow-hidden bg-black">
         {base && (
-          <img
-            src={photoUrl(base, person)}
-            alt=""
-            className="w-full h-full object-cover"
-            style={{ filter: "grayscale(0.85) contrast(1.15) brightness(0.95)" }}
-          />
+          <img src={photoUrl(base, person)} alt="" className="w-full h-full object-cover" style={{ filter: "grayscale(1) contrast(1.2) brightness(0.9)" }} />
         )}
         <div className="scanlines absolute inset-0" />
         {current && (
-          <span className="absolute top-1 left-1 px-1 bg-secondary text-background font-sans tracking-widest animate-blink" style={{ fontSize: "0.75em" }}>
-            EN OBSERVATION
+          <span className={`absolute top-0.5 left-0.5 px-1 font-semibold tracking-wider animate-blink ${good ? "bg-success" : "bg-primary"} text-black`} style={{ fontSize: "0.8em" }}>
+            ◉ OBS
           </span>
         )}
       </div>
-      <div className="flex-1 min-h-0 px-[0.6em] py-[0.4em] flex flex-col gap-[0.25em] overflow-hidden">
-        <p className="font-sans tracking-[0.15em] text-primary" style={{ fontSize: "0.95em" }}>
-          {subjectLabel(person.id).toUpperCase()}
+      <div className="flex-1 min-h-0 px-[0.45em] py-[0.3em] flex flex-col overflow-hidden tracking-wide">
+        <p className="flex justify-between font-semibold">
+          <span>SUJ-{String(person.id).padStart(3, "0")}</span>
+          <span className="opacity-70">{met}</span>
         </p>
-        <p className="text-foreground/55" style={{ fontSize: "0.8em" }}>
-          vu à {met} · {formatDuration(person.seconds)}
-          {person.visits > 1 ? ` · ${person.visits} visites` : ""}
+        <p className="opacity-70" style={{ fontSize: "0.85em" }}>
+          T+{formatShort(person.seconds)}
+          {person.visits > 1 ? ` · V×${person.visits}` : ""}
         </p>
-        {chips.length > 0 && (
-          <p className="text-secondary" style={{ fontSize: "0.78em" }}>
-            {chips.join(" · ")}
+        {facts.slice(0, 3).map((f) => (
+          <p key={f.label} style={{ fontSize: "0.85em" }}>
+            {f.good ? "+" : "−"} {f.label}
           </p>
-        )}
-        <p className="italic text-foreground/80 leading-snug" style={{ fontSize: "0.82em" }}>
-          {dossier(person, stats)}
-        </p>
+        ))}
+        <p className="mt-auto font-bold truncate">▶ {verdict}</p>
       </div>
     </article>
   );
@@ -133,7 +118,7 @@ function placeCards(count, { w: W, h: H }, rect) {
   const ey = eye.y + eye.h / 2;
   let best = null;
   for (const s of SCALES) {
-    const cw = Math.max(110, Math.min(260, H * 0.2)) * s;
+    const cw = Math.max(80, Math.min(170, H * 0.13)) * s;
     const ch = cw * ASPECT;
     const gap = cw * 0.08;
     const margin = gap * 2;
