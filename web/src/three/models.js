@@ -1,7 +1,26 @@
 
 import * as THREE from "three";
 import { MeshBasicNodeMaterial, MeshSSSNodeMaterial } from "three/webgpu";
-import { texture, uv, vec2, vec3, float, uniform, smoothstep, mix, positionGeometry, normalGeometry } from "three/tsl";
+import {
+  Fn,
+  texture,
+  uv,
+  vec2,
+  vec3,
+  float,
+  uniform,
+  smoothstep,
+  mix,
+  positionGeometry,
+  positionView,
+  normalGeometry,
+  normalView,
+  normalMap,
+  faceDirection,
+  mx_noise_float,
+  mx_fractal_noise_float,
+  mx_worley_noise_float,
+} from "three/tsl";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -156,26 +175,66 @@ function skinMaterial(src, open) {
   // through thin skin (lid edges against the rim light) glows warm.
   const m = new MeshSSSNodeMaterial({
     map: src.map,
-    normalMap: src.normalMap,
-    normalScale: src.normalScale,
     roughness: 0.6,
     metalness: 0,
-    sheen: 1, // amount and color come from sheenNode,
+    sheen: 1, // amount and color come from sheenNode
     sheenRoughness: 0.6,
     sheenColor: new THREE.Color(0xffd2c0),
     side: src.side,
   });
+  // Everything below is in rest-pose coordinates (before the shape keys), so
+  // details and color zones stay attached to the skin when the lids move.
+  // Units: eye radius ~1 = 12 mm, so 1 mm ~ 0.083.
+  const p = positionGeometry;
+  const r = p.length();
+
+  // ---- Socket cavity (see above): dark, no IBL / sheen / specular.
   // Faces turned away from the viewer (+Z) inside the socket, which reaches
   // past the eyeball's sides at the corners: radius ~1.6 from its center.
   // Measured by painting both terms on the model (see git history).
   const hidden = smoothstep(0.65, 0.25, normalGeometry.z);
-  const inSocket = smoothstep(2.0, 1.5, positionGeometry.length());
+  const inSocket = smoothstep(2.0, 1.5, r);
   const k = hidden.mul(inSocket).mul(open);
-  const base = texture(src.map, uv()).rgb;
-  m.colorNode = mix(base, base.mul(vec3(0.1, 0.035, 0.03)), k);
-  // Most of the light in there came from the environment (IBL), the sheen and
-  // the specular, not the base color: shut those off in the cavity too.
   const lit = float(1).sub(k);
+
+  // ---- Micro-detail: a height field, turned into a bumped normal on top of
+  // the baked normal map. Procedural, so it stays sharp at any zoom.
+  // What makes a bump read strong is its slope (depth x frequency): keep
+  // slopes around 0.1-0.2, like real skin, or it turns into wood grain.
+  const pores = smoothstep(0.0, 0.28, mx_worley_noise_float(p.mul(60))); // ~0.2 mm apart; 0 in a pore
+  const lidZone = smoothstep(1.55, 1.1, r); // the lids only
+  // Fine lines follow the eye opening (roughly concentric), in patches.
+  const wrinkles = float(1).sub(mx_noise_float(vec3(r.mul(42), p.x.mul(1.2), p.y.mul(1.2))).abs());
+  const patches = smoothstep(-0.1, 0.5, mx_noise_float(p.mul(2.5)));
+  const uneven = mx_fractal_noise_float(p.mul(5), 3, 2, 0.5, 1);
+  const height = pores
+    .mul(0.0012)
+    .add(wrinkles.mul(wrinkles).mul(lidZone).mul(patches).mul(0.0013))
+    .add(uneven.mul(0.005));
+  const baseNormal = src.normalMap ? normalMap(texture(src.normalMap, uv()), vec2(src.normalScale?.x ?? 1)) : normalView;
+  m.normalNode = bumpFromHeight(height, baseNormal);
+
+  // ---- Color zones (multiplied onto the baked UltimateSkin color).
+  const base = texture(src.map, uv()).rgb;
+  const blotch = mx_fractal_noise_float(p.mul(2.2), 3, 2, 0.5, 1); // uneven tone
+  let color = base.mul(vec3(1).add(vec3(0.08, -0.02, -0.05).mul(blotch)));
+  // Lid edges (the skin right around the opening): redder, a bit darker.
+  const margin = smoothstep(1.42, 1.06, r).mul(float(1).sub(hidden));
+  color = mix(color, color.mul(vec3(1.0, 0.68, 0.66)), margin.mul(0.75));
+  // Faint veins on the upper lid: thin ridges of noise, bluish.
+  const vein = float(1).sub(mx_noise_float(p.mul(7)).abs()).pow(14);
+  const upperLid = smoothstep(0.35, 0.85, p.y).mul(smoothstep(1.9, 1.25, r));
+  color = mix(color, color.mul(vec3(0.82, 0.8, 0.98)), vein.mul(upperLid).mul(0.55));
+  // A little darker and cooler under the eye.
+  const under = smoothstep(-0.55, -1.05, p.y).mul(smoothstep(2.1, 1.4, r));
+  color = mix(color, color.mul(vec3(0.9, 0.86, 0.92)), under.mul(0.6));
+  m.colorNode = mix(color, base.mul(vec3(0.1, 0.035, 0.03)), k);
+
+  // Roughness: wetter at the lid edges, varying with the unevenness.
+  m.roughnessNode = float(0.58).add(uneven.mul(0.08)).sub(margin.mul(0.18)).add(float(1).sub(pores).mul(0.04));
+
+  // Most of the light in the cavity came from the environment (IBL), the
+  // sheen and the specular, not the base color: shut those off there too.
   m.aoNode = float(1).sub(k.mul(0.92));
   m.sheenNode = vec3(1, 0.82, 0.75).mul(0.4).mul(lit);
   m.specularIntensityNode = lit;
@@ -189,6 +248,23 @@ function skinMaterial(src, open) {
   src.dispose();
   return m;
 }
+
+/**
+ * Bump mapping from a procedural height (world units), without UVs:
+ * Mikkelsen's surface-gradient method with screen-space derivatives
+ * (three's bumpMap() only takes textures). `baseNormal` = view-space normal
+ * to perturb (here: the baked normal map).
+ */
+const bumpFromHeight = Fn(([height, baseNormal]) => {
+  const dH = vec2(height.dFdx(), height.dFdy());
+  const sx = positionView.dFdx();
+  const sy = positionView.dFdy();
+  const r1 = sy.cross(baseNormal);
+  const r2 = baseNormal.cross(sx);
+  const det = sx.dot(r1).mul(faceDirection);
+  const grad = det.sign().mul(dH.x.mul(r1).add(dH.y.mul(r2)));
+  return det.abs().mul(baseNormal).sub(grad).normalize();
+});
 
 /** The clear dome over the iris, and the height of its rim (limbus) on +Z. */
 function findCornea(root) {
