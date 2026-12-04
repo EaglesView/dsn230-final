@@ -154,6 +154,7 @@ class Tracker:
         self.running = True
         self.camera = pick_camera(args.camera)
         self.detector = FaceDetector(args.min_score)
+        self.missing = {}  # detector -> why it isn't running (shown in the dashboard)
         # Touch sensor (Adafruit over USB serial), sent with every message.
         self.touch = TouchSerial(args.touch_port, args.touch_baud) if args.touch_port != "none" else TouchSerial("none")
         if args.touch_port != "none":
@@ -172,6 +173,7 @@ class Tracker:
         if args.objects and os.path.exists(OBJECT_MODEL):
             self.object_detector = ObjectDetector(score=min(args.person_score, args.phone_score))
         elif args.objects:
+            self.missing["objects"] = "NanoDet model missing"
             print("[camera] NanoDet model missing: no person / phone detection (see README)")
         # Middle finger (MediaPipe hands, optional), on each person's upper body.
         self.hands, self.finger_t = None, 0.0
@@ -180,10 +182,12 @@ class Tracker:
             if ok:
                 self.hands = hands_detect.Hands()
             else:
-                print(f"[camera] no hand detection: {why}")
+                self.missing["hands"] = why
+                print(f"[camera] no hand detection: {why} (see requirements-eyes.txt)")
         # Memory of the people met (SFace identities, in memory only).
         self.people = people_mod.People() if args.people and people_mod.available() else None
         if args.people and self.people is None:
+            self.missing["people"] = "SFace model missing"
             print("[camera] SFace model missing: no memory of people (see README)")
         self.person_id, self.person_t = None, 0.0
         # Closed eyes (MediaPipe, optional), measured on the followed face.
@@ -193,6 +197,7 @@ class Tracker:
             if ok:
                 self.eyes = eyes_detect.EyeState()
             else:
+                self.missing["eyes"] = why
                 print(f"[camera] no closed-eye detection: {why} (see requirements-eyes.txt)")
 
     def start(self):
@@ -329,6 +334,58 @@ class Tracker:
             crop = cv2.flip(crop, 1)
         ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
         return buf.tobytes() if ok else None
+
+    # Detection settings the dashboard can change live: name -> (min, max).
+    SETTINGS = {
+        "person_score": (0.2, 0.9),
+        "phone_score": (0.15, 0.9),
+        "phone_crop_score": (0.15, 0.9),
+        "face_score": (0.3, 0.95),
+        "look_yaw": (0.1, 0.6),
+        "memory_min_face": (30, 160),
+    }
+
+    def settings(self):
+        return {
+            "person_score": self.args.person_score,
+            "phone_score": self.args.phone_score,
+            "phone_crop_score": self.args.phone_crop_score,
+            "face_score": self.args.min_score,
+            "look_yaw": self.args.look_yaw,
+            "memory_min_face": people_mod.MIN_FACE_PX,
+        }
+
+    def apply_settings(self, new):
+        """Clamp and apply; returns the settings now in effect."""
+        for k, v in new.items():
+            if k not in self.SETTINGS or not isinstance(v, (int, float)):
+                continue
+            lo, hi = self.SETTINGS[k]
+            v = min(hi, max(lo, float(v)))
+            if k == "face_score":
+                self.args.min_score = v
+                if self.detector.yunet is not None:
+                    self.detector.yunet.setScoreThreshold(v)
+            elif k == "memory_min_face":
+                people_mod.MIN_FACE_PX = int(v)
+            else:
+                setattr(self.args, k, v)
+        if self.object_detector is not None:
+            # The detector's own floor must not hide what the filters now accept.
+            self.object_detector.score = min(self.args.person_score, self.args.phone_score)
+        return self.settings()
+
+    def features(self):
+        return {
+            "faces": self.detector.name,
+            "objects": self.object_detector is not None,
+            "eyes": self.eyes is not None,
+            "hands": self.hands is not None,
+            "people": self.people is not None,
+            "touch": self.touch.connected,
+            "missing": self.missing,
+            "handsSeen": len(self.hands.last_hands) if self.hands else 0,
+        }
 
     def facing(self, pose):
         yaw, pitch = pose
@@ -512,7 +569,8 @@ def make_app(tracker, rate):
         with tracker.lock:
             body = {**tracker.state, "fps": round(tracker.fps, 1), "camera": str(tracker.camera),
                     "detector": tracker.detector.name + (" + NanoDet" if tracker.object_detector else "") + (" + MediaPipe" if tracker.eyes else "") + (" + Hands" if tracker.hands else ""), "clients": len(clients),
-                    "touch": tracker.touch.down, "touchSensor": tracker.touch.status()}
+                    "touch": tracker.touch.down, "touchSensor": tracker.touch.status(),
+                    "features": tracker.features(), "settings": tracker.settings()}
         return web.json_response(body, headers={"Access-Control-Allow-Origin": "*"})
 
     async def face(_request):
@@ -539,6 +597,18 @@ def make_app(tracker, rate):
         if jpeg is None:
             return web.Response(status=404, headers=cors)
         return web.Response(body=jpeg, content_type="image/jpeg", headers=cors)
+
+    async def settings_get(_request):
+        return web.json_response(tracker.settings(), headers=cors)
+
+    async def settings_post(request):
+        """Detection settings from the dashboard (JSON sent as text/plain, so
+        the browser needs no CORS preflight)."""
+        try:
+            new = json.loads(await request.text())
+        except ValueError:
+            return web.json_response({"error": "bad JSON"}, status=400, headers=cors)
+        return web.json_response(tracker.apply_settings(new if isinstance(new, dict) else {}), headers=cors)
 
     async def people_clear(_request):
         if tracker.people:
@@ -590,6 +660,8 @@ def make_app(tracker, rate):
     app.router.add_get("/people.json", people_list)
     app.router.add_get(r"/people/{pid:\d+}.jpg", people_photo)
     app.router.add_post("/people/clear", people_clear)
+    app.router.add_get("/settings", settings_get)
+    app.router.add_post("/settings", settings_post)
     app.cleanup_ctx.append(broadcast)
     return app
 
