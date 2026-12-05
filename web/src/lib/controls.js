@@ -4,6 +4,7 @@ import { createStore } from "./store";
 export const DEFAULT_CONTROLS = {
   behavior: true, // the eye reacts on its own (lib/behavior.js); false = old scene FSM below
   tuning: {}, // overrides of behavior TUNING (ms / ratio), set from the dashboard
+  detection: {}, // camera server detection settings (POST /settings), re-sent when it restarts
   perception: "camera", // behavior mode: "camera" (tools/camera/server.py) | "sim" (keyboard / dashboard)
   layout: null, // eye's area on the projection {x, y, w, h} in 0..1; null = not set yet (setup at launch)
   wall: true, // the people met, around the eye

@@ -35,7 +35,9 @@ else:
 # Landmark indices: 0 wrist; (base knuckle, tip) per finger.
 WRIST = 0
 FINGERS = {"index": (5, 8), "middle": (9, 12), "ring": (13, 16), "pinky": (17, 20)}
-EXTENDED = 1.75  # tip-to-wrist / knuckle-to-wrist above this: extended
+# Real hands are less clean than the textbook: a straight middle finger is
+# ~1.8-2.0, a curled one ~0.9-1.3, depending on the angle to the camera.
+EXTENDED = 1.55  # tip-to-wrist / knuckle-to-wrist above this: extended
 FOLDED = 1.35  # below this: folded
 
 

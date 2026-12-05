@@ -51,8 +51,7 @@ const KNOBS = [
   ["sulkMs", "Durée de la bouderie", 3000, 20000, 500, "s"],
   ["peekEveryMs", "Coup d'oeil toutes les", 2000, 15000, 500, "s"],
   ["fallAsleepMs", "Endormissement", 1000, 8000, 250, "s"],
-  ["minSize", "Portée : taille min. (plus haut = venir plus près)", 0.01, 0.2, 0.005, "%"],
-  ["nearSize", "Taille « proche » (largeur du cadre)", 0.05, 0.4, 0.01, "%"],
+  // Distance (portée, « s'approche ») is set in the Caméra panel, with the detection thresholds.
 ];
 
 const fmtTime = (ms) => new Date(ms).toTimeString().slice(0, 8);
