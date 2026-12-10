@@ -110,6 +110,20 @@ puis **Offensé** (regard noir, se détourne 4 s). L'écran rouge se coupe dans 
 Projection. Même dépendance optionnelle que les yeux fermés
 (`requirements-eyes.txt`); `--no-hands` désactive. L'aperçu dessine les mains (rouge = geste).
 
+## Portée: 3 m maximum
+
+Le serveur estime la distance de chacun d'après la taille de son visage (sans visage: d'après la
+largeur de la personne, moins précis) et **ignore tout ce qui est au-delà de 3 m**: ces gens ne
+sont pas suivis, ne « regardent » pas l'oeil, ne sont pas retenus sur le mur, et leurs téléphones
+et leurs mains (doigt d'honneur) ne comptent pas.
+
+- Réglage: admin, panneau Caméra, « Portée » (0,5 à 8 m), ou `--max-distance 3`.
+- La distance dépend de l'objectif de la caméra. Par défaut elle suppose une webcam ordinaire
+  (~70° de champ). **Sur place, calibrer une fois**: quelqu'un se tient à 3 m mesurés, seul, face
+  à la caméra, pendant 1 s, puis « Calibrer : la personne suivie est à 3 m » (panneau Caméra).
+  La distance estimée s'affiche sous « Personnes » (« ~2.9 m »). Le réglage est gardé pour cette
+  caméra et renvoyé au serveur s'il redémarre.
+
 ## Téléphones: seulement ceux qu'on tient
 
 NanoDet voit parfois un téléphone dans n'importe quel rectangle sombre (cadre, écran, boîte).
@@ -152,6 +166,8 @@ désactiver. État: `status.json` → `touch`, `touchSensor`.
 | `--look-pitch` | 0.25 0.8 | position du nez entre les yeux (0) et la bouche (1) qui compte comme « regarde » |
 | `--person-score` | 0.45 | confiance minimale pour une personne |
 | `--phone-score` | 0.4 | confiance minimale pour un téléphone (plus haut = moins de fausses alertes) |
+| `--max-distance` | 3.0 m | au-delà, les gens sont ignorés (visages, personnes, leurs téléphones et mains) |
+| `--range-k` | ~0.114 | calibration de la distance (taille du visage × distance); plus simple: le bouton de l'admin |
 | `--no-objects` | (activé) | désactiver la détection personnes + téléphones |
 | `--host 0.0.0.0` | localhost | servir le réseau local (l'aperçu devient visible sur le réseau) |
 

@@ -42,7 +42,7 @@ const DEFAULT_TUNING = { ...TUNING };
 // the eye's own thresholds (controls.tuning); "server": tools/camera/server.py
 // (POST /settings, kept in controls.detection and re-sent after a restart).
 const DETECTION = [
-  ["minSize", "Portée : taille min. d'une personne (plus haut = venir plus près)", 0.01, 0.2, 0.005, (v) => `${(v * 100).toFixed(1)} %`, "display"],
+  ["max_distance", "Portée : ignorer les gens au-delà de", 0.5, 8, 0.25, (v) => `${v.toFixed(2).replace(/\.?0+$/, "")} m`, "server"],
   ["nearSize", "« S'approche » : taille du visage pour réveiller l'oeil", 0.05, 0.4, 0.01, (v) => `${Math.round(v * 100)} %`, "display"],
   ["memory_min_face", "Mur : taille min. d'un visage pour le retenir", 30, 160, 5, (v) => `${Math.round(v)} px`, "server"],
   ["person_score", "Seuil personnes (bas = plus loin, plus de fausses alertes)", 0.2, 0.9, 0.05, (v) => v.toFixed(2), "server"],
@@ -139,7 +139,11 @@ export default function CameraPanel({ controls, update }) {
             <Stat
               label="Personnes"
               value={online ? status.count : "—"}
-              sub={online ? `${status.faces ?? "?"} visage(s) · taille ${(status.size * 100).toFixed(0)} %` : ""}
+              sub={
+                online
+                  ? `${status.faces ?? "?"} visage(s) · taille ${(status.size * 100).toFixed(0)} %${status.distance != null ? ` · ~${status.distance.toFixed(1)} m` : ""}`
+                  : ""
+              }
               color="success"
             />
             <Stat
@@ -220,8 +224,11 @@ export default function CameraPanel({ controls, update }) {
               const t = { ...tuning };
               delete t.minSize;
               delete t.nearSize;
-              update({ tuning: t, detection: {} }, "Détection : réglages par défaut");
+              // The distance calibration belongs to the camera: kept.
+              const keep = detection.range_k != null ? { range_k: detection.range_k } : {};
+              update({ tuning: t, detection: keep }, "Détection : réglages par défaut");
               postSettings(controls.cameraUrl, {
+                max_distance: 3,
                 person_score: 0.45,
                 face_score: 0.75,
                 phone_score: 0.4,
@@ -267,6 +274,31 @@ export default function CameraPanel({ controls, update }) {
             téléphone tenu par une main cachée peut être manqué.
             {f && !f.hands ? " Sans MediaPipe (pas de mains), ce choix n'a aucun effet." : ""} Dans l'aperçu, les téléphones
             écartés sont en gris avec la raison.
+          </p>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button
+            size="sm"
+            variant="neutral"
+            disabled={!online || !status?.faces}
+            onClick={async () => {
+              const r = await fetch(`${httpOf(controls.cameraUrl)}/settings`, {
+                method: "POST",
+                body: JSON.stringify({ calibrate_at: 3 }),
+              }).catch(() => null);
+              const s = await r?.json().catch(() => null);
+              if (s?.range_k && s.range_k !== status?.settings?.range_k)
+                update({ detection: { ...detection, range_k: s.range_k } }, `Distance calibrée (k = ${s.range_k})`);
+              else update({}, "Calibration impossible : il faut un visage bien vu pendant 1 s");
+            }}
+          >
+            Calibrer : la personne suivie est à 3 m
+          </Button>
+          <p className="font-serif text-xs text-foreground/50 flex-1 min-w-[16em]">
+            La distance est estimée d'après la taille du visage; elle dépend de l'objectif de la caméra. Une fois sur place :
+            quelqu'un se place à 3 m (mesuré), seul devant la caméra, face à elle, 1 s, puis ce bouton. Gardé pour cette caméra
+            (« Par défaut » ne l'efface pas).
+            {online && status?.settings?.range_k ? ` k = ${status.settings.range_k}` : ""}
           </p>
         </div>
         <p className="mt-2 font-serif text-xs text-foreground/50">

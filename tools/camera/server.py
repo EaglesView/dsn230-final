@@ -33,6 +33,7 @@ import argparse
 import asyncio
 import glob
 import json
+import math
 import os
 import sys
 import threading
@@ -95,6 +96,13 @@ def pick_camera(arg):
 
 
 # ------------------------------------------------------------------ detector
+# Without a face, a person's box width x this = the face size they'd have
+# (measured: a face is ~30 % of the person box's width).
+PERSON_FACE = 0.3
+# Default range_k: a ~16 cm face seen by a ~70° wide camera (typical webcam).
+DEFAULT_RANGE_K = round(0.16 / (2 * math.tan(math.radians(70) / 2)), 4)
+
+
 class FaceDetector:
     """YuNet (OpenCV DNN) if the model is present, else the bundled Haar cascade."""
 
@@ -168,6 +176,7 @@ class Tracker:
         # People + phones (NanoDet) run in their own thread on the latest frame:
         # ~35 ms per frame would halve the face tracking rate otherwise.
         self.objects, self.objects_t = [], 0.0
+        self.face_sizes = []  # (time, size) of the followed face, last second (distance calibration)
         self.rejected_phones = []  # (box, reason): phones the filters dropped, for the preview
         self.latest = None
         self.object_detector = None
@@ -220,10 +229,18 @@ class Tracker:
                 found = self.object_detector.detect(frame)
                 a = self.args
                 found = [o for o in found if o[1] >= (a.person_score if o[0] == PERSON else a.phone_score)]
-                persons = [o for o in found if o[0] == PERSON]
+                fw = frame.shape[1]
+                everyone = [o for o in found if o[0] == PERSON]
+                persons = [o for o in everyone if self.distance(o[4] / fw * PERSON_FACE) <= a.max_distance]
+                found = [o for o in found if o[0] != PERSON] + persons  # phones are kept only on these (filter_phones)
                 found += self.phones_near_people(frame, persons)
-                if self.hands is not None:
+                finger = False
+                # Hands: only on people in range (with nobody detected at all,
+                # the whole frame, as before; with only far people, none).
+                if self.hands is not None and (persons or not everyone):
                     finger = self.hands.detect(frame, persons)
+                elif self.hands is not None:
+                    self.hands.last_hands = []
                 phones, rejected = self.filter_phones([o for o in found if o[0] == CELL_PHONE], persons, frame.shape)
                 with self.lock:
                     self.objects, self.objects_t = persons + phones, time.time()
@@ -324,7 +341,7 @@ class Tracker:
         size ~ what their face width would be (measured: ~30 % of the person box),
         so the eye's "near" threshold means the same thing for both."""
         _, _, x, y, pw, ph = max(persons, key=lambda o: o[4] * o[5])
-        return ((x + pw / 2) / w, (y + ph * 0.1) / h, pw / w * 0.3)
+        return ((x + pw / 2) / w, (y + ph * 0.1) / h, pw / w * PERSON_FACE)
 
     def open(self):
         if isinstance(self.camera, str):
@@ -337,6 +354,12 @@ class Tracker:
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.args.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.args.height)
         return cap
+
+    def distance(self, size):
+        """Estimated distance (m) of someone whose face is `size` of the frame
+        width: range_k / size (a face ~16 cm wide). range_k depends on the
+        camera's field of view; calibrate it from the dashboard."""
+        return self.args.range_k / max(size, 1e-6)
 
     def choose(self, faces, w, h, poses=()):
         """Follow the same person while they stay; switch only to someone clearly
@@ -391,6 +414,9 @@ class Tracker:
         "look_yaw": (0.1, 0.6),
         "memory_min_face": (30, 160),
         "phone_hand": (0, 1),  # 1 = a phone counts only with a hand on it (MediaPipe)
+        "max_distance": (0.5, 8.0),  # m: people farther away are ignored
+        "range_k": (0.02, 0.5),  # face size x distance (see distance()); set by calibrate_at
+        "calibrate_at": (0.5, 8.0),  # "the person followed is this far (m) right now" -> range_k
     }
 
     def settings(self):
@@ -402,6 +428,8 @@ class Tracker:
             "look_yaw": self.args.look_yaw,
             "memory_min_face": people_mod.MIN_FACE_PX,
             "phone_hand": 1 if self.args.phone_hand >= 0.5 else 0,
+            "max_distance": self.args.max_distance,
+            "range_k": round(self.args.range_k, 4),
         }
 
     def apply_settings(self, new):
@@ -417,6 +445,15 @@ class Tracker:
                     self.detector.yunet.setScoreThreshold(v)
             elif k == "memory_min_face":
                 people_mod.MIN_FACE_PX = int(v)
+            elif k == "calibrate_at":
+                # range_k = face size x real distance, from the median face size
+                # of the person followed over the last second (faces only: the
+                # estimate from a body box is too rough to calibrate with).
+                now = time.time()
+                with self.lock:
+                    sizes = sorted(sz for t, sz in self.face_sizes if now - t <= 1.0)
+                if len(sizes) >= 5:
+                    self.args.range_k = min(0.5, max(0.02, sizes[len(sizes) // 2] * v))
             elif k == "phone_hand":
                 self.args.phone_hand = 1.0 if v >= 0.5 else 0.0
             else:
@@ -472,7 +509,9 @@ class Tracker:
                 print(f"[camera] {self.camera} is back")
                 warned = False
             h, w = frame.shape[:2]
-            faces = self.detector.detect(frame)
+            # Range: faces farther than --max-distance don't exist for the eye
+            # (not followed, not "looking", not remembered).
+            faces = [f for f in self.detector.detect(frame) if self.distance(f[2] / w) <= self.args.max_distance]
             now = time.time()
             with self.lock:
                 objects = self.objects if now - self.objects_t < 0.5 else []
@@ -488,6 +527,10 @@ class Tracker:
             eyes_closed = pick is not None and eyes_score is not None and eyes_score >= self.args.eyes_closed
             if pick is not None:
                 self.target, self.last_seen = pick[:3], now
+                with self.lock:  # recent face sizes of the person followed (calibration)
+                    self.face_sizes.append((now, pick[2]))
+                    while self.face_sizes and now - self.face_sizes[0][0] > 1.0:
+                        self.face_sizes.pop(0)
             elif persons:
                 # Back turned / in profile / too far for the face detector.
                 self.target, self.last_seen = self.person_target(persons, w, h), now
@@ -516,6 +559,7 @@ class Tracker:
                     "persons": len(persons),
                     "phone": bool(phone),
                     "size": round(float(self.target[2]), 3) if self.target else 0.0,
+                    "distance": round(float(self.distance(self.target[2])), 2) if self.target else None,
                     "wave": bool(waving),
                     "looking": bool(looking),
                     "eyesClosed": bool(eyes_closed),
@@ -739,6 +783,11 @@ def main():
                    help="phone confidence in the second pass, on each person's upper body (enlarged)")
     p.add_argument("--phone-hand", dest="phone_hand", action="store_const", const=1.0, default=0.0,
                    help="a phone counts only with a hand on it (MediaPipe hands; also a dashboard switch)")
+    p.add_argument("--max-distance", type=float, default=3.0,
+                   help="meters: people farther away are ignored (faces, people, their phones and hands)")
+    p.add_argument("--range-k", type=float, default=DEFAULT_RANGE_K,
+                   help="distance calibration: face width (fraction of the frame) x distance in m. "
+                        "Easier: the dashboard's 'calibrate' button, someone standing at a known distance")
     p.add_argument("--phone-anywhere", action="store_true",
                    help="old behaviour: count phones anywhere, even not held by a person")
     p.add_argument("--no-eyes", dest="eyes", action="store_false",

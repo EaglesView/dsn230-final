@@ -46,7 +46,7 @@ export const TUNING = {
   // signals (createSignals)
   presentOnMs: 300, // seen this long -> present
   presentOffMs: 2500, // unseen this long -> gone (bridges detection drop-outs)
-  minSize: 0.04, // range: smaller (farther) people are ignored completely (raise = must come closer)
+  minSize: 0, // extra range cut on face size (0 = off): the camera server's range in meters (max_distance, 3 m) does it
   nearSize: 0.12, // target size (0..1 of frame width) that counts as "approached"
   nearOnMs: 400,
   nearOffMs: 1500,
