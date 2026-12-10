@@ -230,7 +230,7 @@ export default function EyeView() {
       </div>
       {showLegend && <Legend box={legend} />}
       {showBanner && <BigBrother centerX={rect.x + rect.w / 2} onBox={setBannerBox} />}
-      {noPhoneShown && <NoPhone />}
+      {noPhoneShown && <NoPhone centerX={rect.x + rect.w / 2} />}
       {!embed && controls.rageTint !== false && <RageTint on={rage && controls.behavior} />}
       {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
 
