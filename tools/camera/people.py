@@ -8,8 +8,9 @@ person; a face that matches nobody becomes a new person only after it has been
 seen clearly (big enough, facing the camera) for about a second, so a blurry
 passer-by or a bad frame doesn't create a ghost.
 
-Per person: best photo so far (largest, most frontal), first / last seen,
-time spent in front of the eye, number of visits (back after 30 s away).
+Per person: first / last seen, time spent in front of the eye, number of
+visits (back after 30 s away). No photo is kept: only SFace's identity vector
+(128 numbers, not an image), so a returning face can be recognised.
 The display adds what they did (stared, touched...) from its state machine.
 
 Cleared when the server stops, or via POST /people/clear.
@@ -51,10 +52,9 @@ class People:
         emb = self.rec.feature(aligned).flatten().astype(np.float32)
         return emb / (np.linalg.norm(emb) + 1e-9)
 
-    def observe(self, frame, row, box, quality, crop_jpeg, now):
+    def observe(self, frame, row, box, now):
         """One face: returns the person's id, or None (unknown / not yet sure).
-        row: YuNet's raw 15 values; box: (x, y, w, h); quality: higher = better
-        photo (size x frontality); crop_jpeg: callable -> JPEG bytes of the face."""
+        row: YuNet's raw 15 values; box: (x, y, w, h)."""
         if box[2] < MIN_FACE_PX * 0.6:
             return None
         emb = self._embed(frame, row)
@@ -65,7 +65,7 @@ class People:
                 if sim > best_sim:
                     best, best_sim = p, sim
             if best is not None and best_sim >= MATCH:
-                self._seen(best, emb, quality, crop_jpeg, now)
+                self._seen(best, emb, now)
                 return best["id"]
             # Unknown: confirm over ~1 s of clear views before creating someone.
             # One candidate per unknown face, so two strangers arriving together
@@ -92,15 +92,12 @@ class People:
                 "last": now,
                 "seconds": 0.0,
                 "visits": 1,
-                "quality": quality,
-                "jpeg": crop_jpeg(),
-                "updated": now,
             }
             if len(self.people) > MAX_PEOPLE:
                 del self.people[min(self.people)]
             return pid
 
-    def _seen(self, p, emb, quality, crop_jpeg, now):
+    def _seen(self, p, emb, now):
         gap = now - p["last"]
         if gap < PRESENT_GAP_S:
             p["seconds"] += gap
@@ -108,10 +105,6 @@ class People:
             p["visits"] += 1
         p["last"] = now
         p["emb"] = _norm(p["emb"] * 0.9 + emb * 0.1)  # adapts slowly (lighting, angle)
-        if quality > p["quality"] * 1.15:  # a clearly better photo
-            p["quality"] = quality
-            p["jpeg"] = crop_jpeg()
-            p["updated"] = now
 
     def listing(self):
         """Metadata for the display (times in ms since the epoch)."""
@@ -123,15 +116,9 @@ class People:
                     "lastSeen": int(p["last"] * 1000),
                     "seconds": round(p["seconds"], 1),
                     "visits": p["visits"],
-                    "updated": int(p["updated"] * 1000),
                 }
                 for p in sorted(self.people.values(), key=lambda p: p["id"])
             ]
-
-    def photo(self, pid):
-        with self.lock:
-            p = self.people.get(pid)
-            return p["jpeg"] if p else None
 
     def clear(self):
         with self.lock:

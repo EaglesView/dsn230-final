@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { peopleStore, photoUrl } from "../lib/people";
+import { peopleStore } from "../lib/people";
 import { assessment, formatShort } from "../lib/dossier";
 
 /**
@@ -12,11 +12,11 @@ import { assessment, formatShort } from "../lib/dossier";
  *
  * rect: the eye's area { x, y, w, h } in fractions of the screen.
  */
-const ASPECT = 1.62; // card height / width
+const ASPECT = 0.9; // card height / width (text only: no photos)
 const SCALES = [1, 0.85, 0.72, 0.6];
 
 export default function PeopleWall({ rect }) {
-  const { people, stats, currentId, base, enabled } = peopleStore.use();
+  const { people, stats, currentId, enabled } = peopleStore.use();
   const host = useRef(null);
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
 
@@ -48,7 +48,6 @@ export default function PeopleWall({ rect }) {
           person={p}
           stats={stats[p.id]}
           current={p.id === currentId}
-          base={base}
           cell={layout.cells[i]}
           w={layout.w}
         />
@@ -62,7 +61,7 @@ export default function PeopleWall({ rect }) {
   );
 }
 
-function Card({ person, stats = {}, current, base, cell, w }) {
+function Card({ person, stats = {}, current, cell, w }) {
   const to = `translate(${cell.x}px, ${cell.y}px)`;
   const met = new Date(person.firstSeen).toTimeString().slice(0, 5);
   const { facts, verdict, good } = assessment(person, stats);
@@ -76,21 +75,17 @@ function Card({ person, stats = {}, current, base, cell, w }) {
       }`}
       style={{ width: w, height: w * ASPECT, transform: to, "--to": to, animation: "card-in 0.9s ease-out", fontSize: Math.max(9, w / 11) }}
     >
-      <div className="relative w-full aspect-square overflow-hidden bg-black">
-        {base && (
-          <img src={photoUrl(base, person)} alt="" className="w-full h-full object-cover" style={{ filter: "grayscale(1) contrast(1.2) brightness(0.9)" }} />
-        )}
-        <div className="scanlines absolute inset-0" />
-        {current && (
-          <span className={`absolute top-0.5 left-0.5 px-1 font-semibold tracking-wider animate-blink ${good ? "bg-success" : "bg-primary"} text-black`} style={{ fontSize: "0.8em" }}>
-            ◉ OBS
-          </span>
-        )}
-      </div>
-      <div className="flex-1 min-h-0 px-[0.45em] py-[0.3em] flex flex-col overflow-hidden tracking-wide">
-        <p className="flex justify-between font-semibold">
+      <div className="scanlines absolute inset-0 pointer-events-none" />
+      <div className="relative flex-1 min-h-0 px-[0.45em] py-[0.3em] flex flex-col overflow-hidden tracking-wide">
+        <p className="flex justify-between items-center gap-1 font-semibold">
           <span>SUJ-{String(person.id).padStart(3, "0")}</span>
-          <span className="opacity-70">{met}</span>
+          {current ? (
+            <span className={`px-1 tracking-wider animate-blink ${good ? "bg-success" : "bg-primary"} text-black`} style={{ fontSize: "0.8em" }}>
+              ◉ OBS
+            </span>
+          ) : (
+            <span className="opacity-70">{met}</span>
+          )}
         </p>
         <p className="opacity-70" style={{ fontSize: "0.85em" }}>
           T+{formatShort(person.seconds)}

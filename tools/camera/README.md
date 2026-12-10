@@ -81,17 +81,21 @@ npm run camera -- --camera 1       # forcer une caméra
 **Révélation** (le visage dans la pupille). L'oeil le demande ~10 fois/s pendant qu'on le
 fixe; le serveur ne recadre que pendant ces demandes. La personne qui **regarde** l'oeil
 est suivie en priorité (`--look-bonus`), c'est donc son visage qui apparaît.
+L'affichage l'assombrit pour qu'il ait l'air d'être au fond de l'oeil (plus sombre, teinte
+chaude de rétine, seul le centre éclairé; `web/src/three/RetinaFace.js`).
 
 ## Mémoire des personnes rencontrées
 
 Le serveur reconnaît les visages (`people.py`, modèle SFace d'OpenCV Zoo,
 `models/face_recognition_sface_2021dec.onnx`): une personne qui revient est la même. Un
 visage inconnu devient une nouvelle personne après ~1 s de vue nette (assez grand, de face),
-pour éviter les fantômes. Pour chacune: la meilleure photo, l'heure de la rencontre, le temps
+pour éviter les fantômes. Pour chacune: l'heure de la rencontre, le temps
 passé, le nombre de visites (retour après 30 s d'absence). L'affichage y ajoute ce qu'elle a
 fait (fixé l'oeil, touché, téléphone...) et en fait les fiches du mur autour de l'oeil.
+**Aucune photo n'est gardée**: seulement le vecteur d'identité de SFace (128 nombres, pas une
+image), pour reconnaître quelqu'un qui revient. Les fiches sont du texte seulement.
 
-- `GET /people.json`, `GET /people/{id}.jpg`, `POST /people/clear` (oublier tout le monde).
+- `GET /people.json`, `POST /people/clear` (oublier tout le monde).
 - **En mémoire seulement**: rien n'est écrit sur le disque; arrêter le serveur oublie tout.
   Prévoir un avis près de l'installation. `--no-people` désactive la mémoire.
 

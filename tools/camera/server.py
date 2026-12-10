@@ -22,7 +22,7 @@ Endpoints (default port 8787):
     http://HOST:8787/          status page with the annotated live preview
     http://HOST:8787/stream.mjpg   annotated preview (MJPEG), used by the dashboard
     http://HOST:8787/face.jpg      crop of the followed face (retina, Reveal); 204 if nobody
-    http://HOST:8787/people.json   the people met (memory only); photos at /people/{id}.jpg;
+    http://HOST:8787/people.json   the people met (memory only, no photos);
                                    POST /people/clear forgets everyone
     http://HOST:8787/status.json
 
@@ -250,10 +250,7 @@ class Tracker:
             x, y, fw, fh, _score, lm, row = faces[i]
             if row is None:
                 continue
-            pose = head_pose(lm)
-            quality = fw * max(0.1, 1 - abs(pose[0]) * 1.5) if pose else fw * 0.5
-            box = (x, y, fw, fh)
-            pid = self.people.observe(frame, row, box, quality, lambda b=box: self.crop_jpeg(frame, b), now)
+            pid = self.people.observe(frame, row, (x, y, fw, fh), now)
             if i == target and pid is not None:
                 with self.lock:
                     self.person_id, self.person_t = pid, now
@@ -648,16 +645,9 @@ def make_app(tracker, rate):
     cors = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
 
     async def people_list(_request):
-        """The people met (metadata). Photos: /people/{id}.jpg. Memory only."""
+        """The people met (metadata only, no photos). Memory only."""
         rows = tracker.people.listing() if tracker.people else []
         return web.json_response({"enabled": tracker.people is not None, "people": rows}, headers=cors)
-
-    async def people_photo(request):
-        pid = int(request.match_info["pid"])
-        jpeg = tracker.people.photo(pid) if tracker.people else None
-        if jpeg is None:
-            return web.Response(status=404, headers=cors)
-        return web.Response(body=jpeg, content_type="image/jpeg", headers=cors)
 
     async def settings_get(_request):
         return web.json_response(tracker.settings(), headers=cors)
@@ -719,7 +709,6 @@ def make_app(tracker, rate):
     app.router.add_get("/stream.mjpg", stream)
     app.router.add_get("/face.jpg", face)
     app.router.add_get("/people.json", people_list)
-    app.router.add_get(r"/people/{pid:\d+}.jpg", people_photo)
     app.router.add_post("/people/clear", people_clear)
     app.router.add_get("/settings", settings_get)
     app.router.add_post("/settings", settings_post)

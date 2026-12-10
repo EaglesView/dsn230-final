@@ -1,7 +1,7 @@
 /**
  * The people the eye has met, for the wall around the eye.
  *
- * Who they are, their photo and their timings come from the camera server
+ * Who they are and their timings come from the camera server (no photos)
  * (tools/camera/people.py, polled from /people.json): it recognizes faces,
  * so a returning visitor is the same person. What they did comes from the
  * display's own state machine, tallied here per person while they are the
@@ -114,6 +114,3 @@ export async function forgetEveryone(wsUrl) {
   peopleStore.set({ people: [], stats: {}, currentId: null });
 }
 
-export function photoUrl(base, person) {
-  return `${base}/people/${person.id}.jpg?v=${person.updated}`;
-}
