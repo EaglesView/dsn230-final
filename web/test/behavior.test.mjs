@@ -72,11 +72,13 @@ test("someone far away who stares at it for 2 s wakes it", () => {
 });
 
 test("out of range (smaller than minSize): ignored, even staring", () => {
+  // Off by default (the camera server's range in meters does it); this checks the display's own cut.
+  const t = { ...T, minSize: 0.04 };
   const TINY = { present: true, size: 0.02, looking: true, phone: false };
-  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 10_000, cam: TINY }]);
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 10_000, cam: TINY }], { t });
   assert.equal(r.m.state, "Sleep");
   // ... and a followed person who walks out of range is gone.
-  const r2 = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 8000, cam: TINY }]);
+  const r2 = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 8000, cam: TINY }], { t });
   assert.equal(r2.m.state, "Sleep", seq(r2));
 });
 
