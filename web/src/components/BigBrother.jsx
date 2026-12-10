@@ -1,19 +1,28 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 /**
- * "BIG BROTHER" at the top of the screen, in the same box and place as the
- * NO PHONE line (which replaces it while a phone is out). Reports where it
- * is (fractions of the screen) so the wall keeps its cards clear of it.
+ * "BIG BROTHER" at the top of the screen, centred on the eye's area (the
+ * rectangle chosen at setup), kept fully on screen when the eye sits near
+ * an edge. NO PHONE replaces it while a phone is out. Reports where it is
+ * (fractions of the screen) so the wall keeps its cards clear of it.
+ *
+ * centerX: the eye's horizontal centre, 0..1 of the screen width.
  */
-export default function BigBrother({ onBox }) {
+export default function BigBrother({ centerX = 0.5, onBox }) {
   const ref = useRef(null);
+  const [width, setWidth] = useState(0);
+  const [W, setW] = useState(innerWidth);
+
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !onBox) return;
+    if (!el) return;
     const report = () => {
+      setWidth(el.offsetWidth);
+      setW(innerWidth);
       const r = el.getBoundingClientRect();
-      onBox({ x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight });
+      onBox?.({ x: r.left / innerWidth, y: r.top / innerHeight, w: r.width / innerWidth, h: r.height / innerHeight });
     };
+    report();
     const ro = new ResizeObserver(report);
     ro.observe(el);
     addEventListener("resize", report);
@@ -21,12 +30,17 @@ export default function BigBrother({ onBox }) {
       ro.disconnect();
       removeEventListener("resize", report);
     };
-  }, [onBox]);
+  }, [onBox, centerX, width]);
+
+  const left = Math.max(0, Math.min(W - width, centerX * W - width / 2));
   return (
-    <div className="absolute inset-x-0 top-[4vh] z-30 flex justify-center pointer-events-none font-serif font-bold text-primary">
-      <p ref={ref} className="border-y-4 border-primary bg-black px-[4vw] py-[1vh] tracking-[0.25em]" style={{ fontSize: "11vh" }}>
-        BIG BROTHER
-      </p>
-    </div>
+    <p
+      ref={ref}
+      className="absolute top-[4vh] z-30 pointer-events-none whitespace-nowrap border-y-4 border-primary bg-black px-[4vw] py-[1vh] font-serif font-bold text-primary tracking-[0.25em]"
+      style={{ left, fontSize: "11vh", visibility: width ? "visible" : "hidden" }}
+    >
+      {/* Letter spacing also trails the last letter: pad the left to match, so the word is centred. */}
+      <span style={{ paddingLeft: "0.25em" }}>BIG BROTHER</span>
+    </p>
   );
 }

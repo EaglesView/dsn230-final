@@ -229,7 +229,7 @@ export default function EyeView() {
         <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
       </div>
       {showLegend && <Legend box={legend} />}
-      {showBanner && <BigBrother onBox={setBannerBox} />}
+      {showBanner && <BigBrother centerX={rect.x + rect.w / 2} onBox={setBannerBox} />}
       {noPhoneShown && <NoPhone />}
       {!embed && controls.rageTint !== false && <RageTint on={rage && controls.behavior} />}
       {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
