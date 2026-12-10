@@ -9,7 +9,8 @@
     "preview": "vite preview --host",
     "camera": "node scripts/camera.mjs",
     "test": "node --test test/*.test.mjs",
-    "fsm:camera": "node scripts/fsm-probe.mjs"
+    "fsm:camera": "node scripts/fsm-probe.mjs",
+    "doctor": "node scripts/doctor.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

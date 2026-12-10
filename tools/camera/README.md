@@ -46,6 +46,7 @@ Les modèles sont dans le dépôt (OpenCV Zoo):
 Partout (Linux, macOS, Windows), depuis `web/`:
 
 ```bash
+npm run doctor                     # vérifie tout (Node, Python, MediaPipe, modèles, carte Adafruit)
 npm run camera                     # trouve le Python de .venv tout seul
 npm run camera -- --list           # lister les caméras (et celle choisie)
 npm run camera -- --camera 1       # forcer une caméra
@@ -107,7 +108,8 @@ regard noir, se détourne 4 s). Même dépendance optionnelle que les yeux ferm�
 
 Le serveur lit aussi le capteur de toucher sur le port série USB (`touch_serial.py`,
 `pyserial`) et ajoute `"touch": true/false` à chaque message; l'oeil fait alors Sursaut /
-Bouderie. La carte doit écrire une ligne par changement: `1` touché, `0` relâché (aussi
+Bouderie. Programme de la carte: `firmware/touch_sensor/touch_sensor.ino` (Circuit Playground Express, pastille A1;
+version propre de `dump/envoie_CPX/`, qui marche aussi). La carte doit écrire une ligne par changement: `1` touché, `0` relâché (aussi
 acceptés: `T1`/`T0`, `down`/`up`). Port trouvé tout seul (carte Adafruit, vendeur USB
 0x239A), sinon `--touch-port COM3` (Windows) ou `/dev/ttyACM0` (Linux); `none` pour
 désactiver. État: `status.json` → `touch`, `touchSensor`.
