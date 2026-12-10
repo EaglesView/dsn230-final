@@ -157,7 +157,10 @@ désactiver. État: `status.json` → `touch`, `touchSensor`.
   tête droite mais regarde ailleurs compte comme « regarde ». La caméra doit être placée
   près de l'oeil (écran / projection) pour que « vers la caméra » = « vers l'oeil ».
 - Téléphone: détecté s'il est assez grand dans l'image (tenu levé, à 1–3 m). Un objet
-  sombre et rectangulaire peut parfois passer pour un téléphone; l'oeil demande 0,5 s de
-  détection continue avant de se cacher.
+  sombre et rectangulaire peut parfois passer pour un téléphone; l'oeil ne se cache
+  que si le téléphone est vu **1 s sans interruption** (une seule image manquée et le compte
+  repart à zéro; admin, panneau Comportement: « Téléphone vu sans interruption avant de se
+  cacher »). Volontairement strict: mieux vaut rater un vrai téléphone qui clignote que se
+  cacher pour rien.
 - Les images ne sont jamais enregistrées sur disque (ni le flux, ni le recadrage du visage);
   l'aperçu et `/face.jpg` ne sont servis qu'en local par défaut.

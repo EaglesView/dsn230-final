@@ -54,7 +54,9 @@ export const TUNING = {
   lookOffMs: 500,
   eyesClosedOnMs: 400, // shut this long = really closed (a normal blink is 100-300 ms)
   eyesClosedOffMs: 150,
-  phoneOnMs: 500, // a phone must be seen this long (false positives)
+  phoneOnMs: 1000, // a phone must be seen NONSTOP this long: one missed frame starts over.
+  // Strict on purpose: the detector flashes on dark rectangles; better to miss a
+  // flickering real phone than to hide from nonsense.
   phoneOffMs: 1500,
   cameraStaleMs: 1500, // no camera frame this long -> cameraOk = false
   touchGapMs: 250, // touch edges closer than this are sensor bounce
@@ -356,7 +358,7 @@ export function createSignals(t = TUNING) {
         seen: seen.update(r.present, now),
         eyesClosed: p && shut,
         middleFinger: p && fing,
-        phone: phone.update(r.phone, now),
+        phone: ((phone.onMs = t.phoneOnMs), phone.update(r.phone, now)), // onMs re-read: live tuning
         touchSeq,
         touchStuck,
       };
