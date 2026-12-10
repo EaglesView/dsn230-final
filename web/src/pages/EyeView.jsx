@@ -9,6 +9,8 @@ import { noteSignals, noteTransition, peopleStore, watchPeople } from "../lib/pe
 import LayoutSetup from "../components/LayoutSetup";
 import PeopleWall from "../components/PeopleWall";
 import NoPhone from "../components/NoPhone";
+import Legend, { legendBox } from "../components/Legend";
+import BigBrother from "../components/BigBrother";
 
 const FULL = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -29,6 +31,15 @@ export default function EyeView() {
   const [phoneAlert, setPhoneAlert] = useState(false);
   // A middle finger is up (Enraged): the whole projection turns red.
   const [rage, setRage] = useState(false);
+  // Screen size (the legend's height follows the eye's width) and where the
+  // BIG BROTHER banner sits: both are kept clear of the wall's cards.
+  const [screen, setScreen] = useState({ w: innerWidth, h: innerHeight });
+  const [bannerBox, setBannerBox] = useState(null);
+  useEffect(() => {
+    const r = () => setScreen({ w: innerWidth, h: innerHeight });
+    addEventListener("resize", r);
+    return () => removeEventListener("resize", r);
+  }, []);
   // First launch (no saved layout): open the projection setup.
   const [setup, setSetup] = useState(() => !embed && !controlsStore.get().layout);
 
@@ -186,12 +197,17 @@ export default function EyeView() {
 
   const rect = embed ? FULL : controls.layout ?? FULL;
   const full = rect.w >= 0.999 && rect.h >= 0.999;
+  const noPhoneShown = phoneAlert && !embed && controls.behavior && controls.noPhone !== false;
+  const showLegend = !embed && controls.legend !== false;
+  const showBanner = !embed && controls.bigBrother !== false && !noPhoneShown;
+  const legend = legendBox(rect, screen.w, screen.h);
+  const blocked = [...(showLegend ? [legend] : []), ...(showBanner && bannerBox ? [bannerBox] : [])];
 
   return (
     <main
       className={`relative w-screen h-screen overflow-hidden ${full ? "bg-background" : "bg-black"} ${input === "mouse" ? "cursor-crosshair" : ""}`}
     >
-      {wall && !full && <PeopleWall rect={rect} />}
+      {wall && !full && <PeopleWall rect={rect} blocked={blocked} />}
       <div
         className="absolute"
         style={{
@@ -212,7 +228,9 @@ export default function EyeView() {
       >
         <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
       </div>
-      {phoneAlert && !embed && controls.behavior && controls.noPhone !== false && <NoPhone />}
+      {showLegend && <Legend box={legend} />}
+      {showBanner && <BigBrother onBox={setBannerBox} />}
+      {noPhoneShown && <NoPhone />}
       {!embed && controls.rageTint !== false && <RageTint on={rage && controls.behavior} />}
       {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
 

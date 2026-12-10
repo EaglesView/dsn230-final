@@ -10,6 +10,8 @@ export const DEFAULT_CONTROLS = {
   wall: true, // the people met, around the eye
   eyeFeather: true, // soft edges on the eye's area
   noPhone: true, // "NO PHONE" in many languages over the projection while a phone is out
+  legend: true, // the pictograms (assets/legend.svg) under the eye's area, as wide as it
+  bigBrother: true, // "BIG BROTHER" at the top, except while NO PHONE is shown
   rageTint: true, // red over the whole projection while a middle finger is up (Enraged)
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera

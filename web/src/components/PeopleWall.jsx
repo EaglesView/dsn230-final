@@ -11,11 +11,12 @@ import { assessment, formatShort } from "../lib/dossier";
  * time, then the oldest leave the wall (the server still remembers them).
  *
  * rect: the eye's area { x, y, w, h } in fractions of the screen.
+ * blocked: other areas to keep free (legend, banner), same units.
  */
 const ASPECT = 0.9; // card height / width (text only: no photos)
 const SCALES = [1, 0.85, 0.72, 0.6];
 
-export default function PeopleWall({ rect }) {
+export default function PeopleWall({ rect, blocked = [] }) {
   const { people, stats, currentId, enabled } = peopleStore.use();
   const host = useRef(null);
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -27,7 +28,8 @@ export default function PeopleWall({ rect }) {
   }, []);
 
   const ordered = useMemo(() => [...people].sort((a, b) => b.firstSeen - a.firstSeen), [people]);
-  const layout = useMemo(() => placeCards(ordered.length, size, rect), [ordered.length, size, rect]);
+  const blockKey = JSON.stringify(blocked);
+  const layout = useMemo(() => placeCards(ordered.length, size, rect, blocked), [ordered.length, size, rect, blockKey]);
 
   return (
     <div ref={host} className="absolute inset-0 overflow-hidden pointer-events-none" aria-label="Personnes rencontrées">
@@ -107,8 +109,10 @@ function Card({ person, stats = {}, current, cell, w }) {
  * by distance to the eye: cell 0 is the closest. Shrinks cards when there are
  * more people than cells.
  */
-function placeCards(count, { w: W, h: H }, rect) {
-  const eye = { x: rect.x * W, y: rect.y * H, w: rect.w * W, h: rect.h * H };
+function placeCards(count, { w: W, h: H }, rect, blocked = []) {
+  const px = (r) => ({ x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H });
+  const eye = px(rect);
+  const keepOut = [eye, ...blocked.map(px)];
   const ex = eye.x + eye.w / 2;
   const ey = eye.y + eye.h / 2;
   let best = null;
@@ -127,7 +131,7 @@ function placeCards(count, { w: W, h: H }, rect) {
       for (let c = 0; c < cols; c++) {
         const x = ox + c * (cw + gap);
         const y = oy + r * (ch + gap);
-        const hit = x < eye.x + eye.w + margin && x + cw > eye.x - margin && y < eye.y + eye.h + margin && y + ch > eye.y - margin;
+        const hit = keepOut.some((b) => x < b.x + b.w + margin && x + cw > b.x - margin && y < b.y + b.h + margin && y + ch > b.y - margin);
         if (!hit) cells.push({ x, y, d: Math.hypot(x + cw / 2 - ex, y + ch / 2 - ey) });
       }
     }
