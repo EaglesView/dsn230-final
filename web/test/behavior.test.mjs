@@ -368,33 +368,31 @@ test("a quick hand movement (under 0.5 s) is not a middle finger", () => {
   assert.ok(!r.states.includes("Enraged") && !r.states.includes("Offended"), seq(r));
 });
 
-test("a phone beats the middle finger (once the phone counts, after 2 s)", () => {
+test("a phone beats the middle finger (once the phone counts, after 1 s)", () => {
   const BOTH = { ...LOOK, middleFinger: true, phone: true };
   const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 3000, cam: BOTH }]);
   assert.equal(r.m.state, "Hide", seq(r));
 });
 
-// ---------------------------------------------------------------- phone vote
+// ---------------------------------------------------------------- phone: 1 s nonstop
 /** `ms` of frames where the phone is seen on the frames `seen(i)` says. */
 const flicker = (ms, seen) =>
   Array.from({ length: Math.round(ms / TICK) }, (_, i) => ({ ms: TICK, cam: seen(i) ? { ...LOOK, phone: true } : LOOK }));
 
-test("phone: a false phone flashing in 1 frame of 3 never hides the eye", () => {
-  const r = run([{ ms: 3000, cam: LOOK }, ...flicker(30_000, (i) => i % 3 === 0)]);
+test("phone: seen nonstop for 1 s hides the eye, about 1 s after it appears", () => {
+  const r = run([{ ms: 3000, cam: LOOK }, { ms: 3000, cam: { ...LOOK, phone: true } }]);
+  const hide = r.trace.find(([s]) => s === "Hide");
+  assert.ok(hide, seq(r));
+  const after = hide[1] - (3000 + TICK);
+  assert.ok(after >= T.phoneOnMs - 50 && after <= T.phoneOnMs + 150, `hid after ${after} ms`);
+});
+
+test("phone: held 0.8 s is not enough", () => {
+  const r = run([{ ms: 3000, cam: LOOK }, { ms: 800, cam: { ...LOOK, phone: true } }, { ms: 3000, cam: LOOK }]);
   assert.ok(!r.states.includes("Hide"), seq(r));
 });
 
-test("phone: a false phone seen half the time for 10 s never hides the eye", () => {
-  const r = run([{ ms: 3000, cam: LOOK }, ...flicker(10_000, (i) => i % 2 === 0)]);
+test("phone: one missed frame in 10 starts the count over: a flickering phone never hides the eye", () => {
+  const r = run([{ ms: 3000, cam: LOOK }, ...flicker(30_000, (i) => i % 10 !== 0)]);
   assert.ok(!r.states.includes("Hide"), seq(r));
-});
-
-test("phone: held 1.5 s is not enough; a real phone that flickers (4 frames of 5) hides it after ~2 s", () => {
-  const short = run([{ ms: 3000, cam: LOOK }, { ms: 1500, cam: { ...LOOK, phone: true } }, { ms: 3000, cam: LOOK }]);
-  assert.ok(!short.states.includes("Hide"), seq(short));
-  const real = run([{ ms: 3000, cam: LOOK }, ...flicker(4000, (i) => i % 5 !== 0)]);
-  const hide = real.trace.find(([s]) => s === "Hide");
-  assert.ok(hide, seq(real));
-  const after = hide[1] - (3000 + TICK); // from the phone's first frame
-  assert.ok(after >= T.phoneOnMs - 100 && after <= T.phoneOnMs + 400, `hid after ${after} ms`);
 });

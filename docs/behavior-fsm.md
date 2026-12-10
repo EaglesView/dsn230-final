@@ -96,7 +96,7 @@ dashboard later).
 | `looking` | someone faces the eye (head yaw / pitch within ~25°) **with their eyes open** | 0.25 s | 0.5 s | Inspect and SnapBack must feel responsive |
 | `eyesClosed` | the followed face's eyes are shut (MediaPipe blink score ≥ 0.5) | 0.4 s | 0.15 s | a normal blink (100–300 ms) doesn't count |
 | `seen` | someone is in view right now | 0 | 0.4 s | Inspect only on a person actually there, not during the 2.5 s `present` hold |
-| `phone` | a phone is held up by someone (server filters: on a person, chest to face; optionally a hand on it) | 2 s, seen in ≥ 70 % of the frames since it appeared | seen in ≤ 20 % of the last 1.5 s | the detector flashes on dark rectangles for a few frames; a vote, not "nonstop", because it also flickers on a real phone |
+| `phone` | a phone is held up by someone (server filters: on a person, chest to face; optionally a hand on it) | 1 s **nonstop** (one missed frame starts over) | 1.5 s | the detector flashes on dark rectangles; strict on purpose: better to miss a flickering real phone than to hide from nonsense |
 | `middleFinger` | MediaPipe sees the gesture on someone's hand | 0.5 s | 0.3 s | a passing hand doesn't count |
 | `cameraOk` | a camera message arrived < 1.5 s ago | — | — | perception stalls become Offline, not frozen input |
 | `touchSeq` | count of touch-down edges | — | — | edges < 250 ms apart are bounce; held > 8 s = stuck sensor (flagged) |
