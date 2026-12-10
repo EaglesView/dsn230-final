@@ -82,8 +82,11 @@ function Card({ person, stats = {}, current, cell, w }) {
         <p className="flex justify-between items-center gap-1 font-semibold">
           <span>SUJ-{String(person.id).padStart(3, "0")}</span>
           {current ? (
-            <span className={`px-1 tracking-wider animate-blink ${good ? "bg-success" : "bg-primary"} text-black`} style={{ fontSize: "0.8em" }}>
-              ◉ OBS
+            <span
+              className={`inline-flex items-center px-[0.2em] py-[0.1em] animate-blink ${good ? "bg-success" : "bg-primary"} text-black`}
+              title="Observé"
+            >
+              <UserIcon />
             </span>
           ) : (
             <span className="opacity-70">{met}</span>
@@ -148,4 +151,15 @@ function freeLabelPos(rect) {
   return right >= rect.x
     ? { left: `${(rect.x + rect.w + right / 2) * 100}%`, top: "50%", transform: "translate(-50%, -50%)" }
     : { left: `${(rect.x / 2) * 100}%`, top: "50%", transform: "translate(-50%, -50%)" };
+}
+
+/** Lucide "user" icon (ISC licence, lucide.dev), inlined: one icon isn't
+ *  worth the dependency. Sized to the card's text, drawn in currentColor. */
+function UserIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </svg>
+  );
 }
