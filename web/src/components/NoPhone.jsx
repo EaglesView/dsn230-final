@@ -1,7 +1,7 @@
 /**
  * "NO PHONE" in many languages, over the whole projection, while the eye
  * hides from a phone (Hide / Peek). Rows scroll in alternating directions
- * behind one large central line. Purely visual, no interaction.
+ * behind one large line at the top of the screen. Purely visual, no interaction.
  */
 const WORDS = [
   "NO PHONE",
@@ -57,7 +57,7 @@ export default function NoPhone() {
           );
         })}
       </div>
-      <div className="absolute inset-0 grid place-items-center">
+      <div className="absolute inset-x-0 top-[4vh] flex justify-center">
         {/* Solid box; only the text flashes, so the rows never show through it. */}
         <p className="border-y-4 border-primary bg-black px-[4vw] py-[1vh] tracking-[0.25em]" style={{ fontSize: "11vh" }}>
           <span style={{ animation: "np-flash 0.9s steps(2, jump-none) infinite" }}>NO PHONE</span>
