@@ -38,7 +38,8 @@ export const STATES = [
   "Flinch", // touched: abrupt close + blinks
   "Sulk", // touched again and again: shuts and turns away for a while
   "FallAsleep", // the person left: lingers where they were, then closes
-  "Offended", // shown a middle finger: cold glare, looks away
+  "Enraged", // a middle finger is up: red screen, glares straight at them
+  "Offended", // the finger went down: cold glare, looks away
 ];
 
 export const TUNING = {
@@ -78,6 +79,7 @@ export const TUNING = {
   peekMs: 1200,
   maxHideMs: 45000, // same phone still there after this -> ignore it (phone on a table)
   fallAsleepMs: 3000,
+  enragedMaxMs: 10000, // red, while the finger stays up, at most this long (then Offended anyway)
   offendedMs: 4000, // glares and looks away this long
   offendedCooldownMs: 3000, // then ignores the finger this long (no loop while it's held)
   fingerOnMs: 500, // a middle finger must be held this long (no false alarm from a passing hand)
@@ -208,8 +210,9 @@ export function step(m, s, now, t = TUNING) {
   // 3. Awake states: a phone shuts the eye.
   if (phone) return hide();
 
-  // A middle finger: offended (glares, looks away), from any awake state.
-  if (s.middleFinger && n.state !== "Offended" && now >= n.offendedUntil) return go("Offended");
+  // A middle finger: enraged while it's up (red screen), then offended (looks
+  // away), from any awake state.
+  if (s.middleFinger && n.state !== "Enraged" && n.state !== "Offended" && now >= n.offendedUntil) return go("Enraged");
 
   switch (n.state) {
     case "Waking":
@@ -250,6 +253,9 @@ export function step(m, s, now, t = TUNING) {
       if (age < t.snapBackMs) return n;
       n.cooldownUntil = now + t.inspectCooldownMs;
       return s.present ? follow() : go("FallAsleep");
+
+    case "Enraged":
+      return !s.middleFinger || age >= t.enragedMaxMs ? go("Offended") : n;
 
     case "Offended":
       if (age < t.offendedMs) return n;

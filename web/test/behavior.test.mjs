@@ -315,6 +315,7 @@ test("4 hours of random visitors: valid states, nothing stuck, bounded memory", 
     Hide: T.peekEveryMs,
     Boot: T.bootTimeoutMs,
     Offended: T.offendedMs,
+    Enraged: T.enragedMaxMs,
   };
   const sig = createSignals();
   let m = initialMachine(0);
@@ -342,22 +343,29 @@ test("4 hours of random visitors: valid states, nothing stuck, bounded memory", 
   for (const s of STATES) if (s !== "Boot") assert.ok(seen.has(s), `never visited ${s}`);
 });
 
-test("middle finger: offended (4 s), then back to Follow; held finger doesn't loop instantly", () => {
+test("middle finger: enraged while it's up, offended (4 s) once it's down, then back to Follow", () => {
   const FINGER = { ...LOOK, middleFinger: true };
-  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 1000, cam: FINGER }]);
-  assert.equal(r.m.state, "Offended", seq(r));
-  const back = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 800, cam: FINGER }, { ms: 5000, cam: LOOK }]);
-  assert.ok(has(back, "Follow", "Offended", "Follow"), seq(back));
-  // Held for 10 s: offended, cooldown (Follow), offended again — never stuck, never flickering.
-  const held = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 10_000, cam: FINGER }]);
-  const offended = held.states.filter((s) => s === "Offended").length;
-  assert.ok(offended >= 2 && offended <= 3, seq(held));
+  const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 3000, cam: FINGER }]);
+  assert.equal(r.m.state, "Enraged", seq(r));
+  const back = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 2000, cam: FINGER }, { ms: 6000, cam: LOOK }]);
+  assert.ok(has(back, "Follow", "Enraged", "Offended", "Follow"), seq(back));
+  // Enraged ends with the finger: Offended starts within the debounce (300 ms) of it going down.
+  const down = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 2000, cam: FINGER }, { ms: 600, cam: LOOK }]);
+  assert.equal(down.m.state, "Offended", seq(down));
+});
+
+test("middle finger held forever: Enraged is capped, then Offended, cooldown, again — never stuck", () => {
+  const FINGER = { ...LOOK, middleFinger: true };
+  const held = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 40_000, cam: FINGER }]);
+  const enraged = held.states.filter((s) => s === "Enraged").length;
+  assert.ok(enraged >= 2 && enraged <= 3, seq(held));
+  assert.ok(has(held, "Enraged", "Offended", "Follow", "Enraged"), seq(held));
 });
 
 test("a quick hand movement (under 0.5 s) is not a middle finger", () => {
   const FINGER = { ...LOOK, middleFinger: true };
   const r = run([{ ms: 2000, cam: NOBODY }, { ms: 3000, cam: LOOK }, { ms: 300, cam: FINGER }, { ms: 2000, cam: LOOK }]);
-  assert.ok(!r.states.includes("Offended"), seq(r));
+  assert.ok(!r.states.includes("Enraged") && !r.states.includes("Offended"), seq(r));
 });
 
 test("a phone beats the middle finger", () => {

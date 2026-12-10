@@ -10,6 +10,7 @@ export const DEFAULT_CONTROLS = {
   wall: true, // the people met, around the eye
   eyeFeather: true, // soft edges on the eye's area
   noPhone: true, // "NO PHONE" in many languages over the projection while a phone is out
+  rageTint: true, // red over the whole projection while a middle finger is up (Enraged)
   fsm: "Idle",
   input: "mouse", // mouse | pad | esp32 | camera
   wsUrl: "ws://localhost:8787",

@@ -55,7 +55,7 @@ export function noteTransition({ state, prev, at, eyesClosed }, personId) {
   if (state === "Flinch" || (state === "Sulk" && prev !== "Sulk")) bump(personId, (s) => s.touches++);
   if (state === "Sulk") bump(personId, (s) => s.sulked++);
   if (state === "Hide") bump(personId, (s) => s.phones++);
-  if (state === "Offended") bump(personId, (s) => s.fingers++);
+  if (state === "Enraged") bump(personId, (s) => s.fingers++);
 }
 
 let eyesWereClosed = false;

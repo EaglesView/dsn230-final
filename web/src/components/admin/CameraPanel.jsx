@@ -228,6 +228,7 @@ export default function CameraPanel({ controls, update }) {
                 phone_crop_score: 0.35,
                 look_yaw: 0.25,
                 memory_min_face: 60,
+                phone_hand: 0,
               });
             }}
           >
@@ -252,6 +253,21 @@ export default function CameraPanel({ controls, update }) {
               />
             );
           })}
+        </div>
+        <div className="mt-4 flex flex-col gap-1">
+          <Toggle
+            label="Téléphone : seulement s'il est tenu dans une main"
+            checked={(detection.phone_hand ?? status?.settings?.phone_hand ?? 0) >= 0.5}
+            disabled={!online}
+            onChange={(v) => setValue("phone_hand", "server", v ? 1 : 0)}
+          />
+          <p className="font-serif text-xs text-foreground/50">
+            Toujours actif : un téléphone ne compte que sur une personne, tenu entre la poitrine et le visage (cadres, écrans
+            et objets sur une table ignorés). Avec ce choix, il faut aussi une main dessus : moins de fausses alertes, mais un
+            téléphone tenu par une main cachée peut être manqué.
+            {f && !f.hands ? " Sans MediaPipe (pas de mains), ce choix n'a aucun effet." : ""} Dans l'aperçu, les téléphones
+            écartés sont en gris avec la raison.
+          </p>
         </div>
         <p className="mt-2 font-serif text-xs text-foreground/50">
           Repère : la taille du visage de quelqu'un placé à la bonne distance s'affiche plus haut (« taille XX % »). Les seuils

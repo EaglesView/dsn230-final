@@ -168,6 +168,7 @@ class Tracker:
         # People + phones (NanoDet) run in their own thread on the latest frame:
         # ~35 ms per frame would halve the face tracking rate otherwise.
         self.objects, self.objects_t = [], 0.0
+        self.rejected_phones = []  # (box, reason): phones the filters dropped, for the preview
         self.latest = None
         self.object_detector = None
         if args.objects and os.path.exists(OBJECT_MODEL):
@@ -219,19 +220,24 @@ class Tracker:
                 found = self.object_detector.detect(frame)
                 a = self.args
                 found = [o for o in found if o[1] >= (a.person_score if o[0] == PERSON else a.phone_score)]
-                found += self.phones_near_people(frame, [o for o in found if o[0] == PERSON])
+                persons = [o for o in found if o[0] == PERSON]
+                found += self.phones_near_people(frame, persons)
+                if self.hands is not None:
+                    finger = self.hands.detect(frame, persons)
+                phones, rejected = self.filter_phones([o for o in found if o[0] == CELL_PHONE], persons, frame.shape)
                 with self.lock:
-                    self.objects, self.objects_t = found, time.time()
+                    self.objects, self.objects_t = persons + phones, time.time()
+                    self.rejected_phones = rejected
+                    if self.hands is not None and finger:
+                        self.finger_t = time.time()
             if self.eyes is not None:
                 score = self.eyes.measure(frame, face) if face is not None else None
                 with self.lock:
                     self.eyes_score, self.eyes_t = score, time.time()
             if self.people is not None:
                 self.identify(frame, faces, target)
-            if self.hands is not None:
-                with self.lock:
-                    persons = [o for o in self.objects if o[0] == PERSON]
-                if self.hands.detect(frame, persons):
+            if self.hands is not None and self.object_detector is None:
+                if self.hands.detect(frame, []):  # no person boxes: whole frame
                     with self.lock:
                         self.finger_t = time.time()
 
@@ -271,6 +277,50 @@ class Tracker:
             ):
                 out.append((cid, score, x0 + bx, y0 + by, bw, bh))
         return out
+
+    def filter_phones(self, phones, persons, shape):
+        """Keep only phones someone is holding up. Returns (kept, rejected)
+        as (box, reason) for the preview.
+          1. on a person: the phone's centre is inside a person's box (a bit
+             wider, for an arm held out). Frames, screens and boxes on a
+             table are rejected.
+          2. (switch phone_hand) a hand touches it: a MediaPipe hand point
+             is in the phone's box, enlarged by half its size. Without
+             MediaPipe the switch does nothing.
+          3. held up: in the top 60 % of the person (chest to face), not
+             carried at the waist. A box cut by the bottom of the image
+             (person close to the camera) only shows the upper body: any
+             height counts."""
+        h = shape[0]
+        a = self.args
+        hands = [pts for pts, _flag in self.hands.last_hands] if self.hands is not None else None
+        kept, rejected = [], []
+        for ph in phones:
+            _c, _s, x, y, bw, bh = ph
+            cx, cy = x + bw / 2, y + bh / 2
+            if a.phone_anywhere:
+                kept.append(ph)
+                continue
+            why = "no person"
+            for _pc, _ps, px, py, pw, phh in persons:
+                if not (px - pw * 0.25 <= cx <= px + pw * 1.25 and py - phh * 0.1 <= cy <= py + phh):
+                    continue
+                cut = py + phh >= h * 0.97
+                if not cut and cy > py + phh * 0.6:
+                    why = "too low"
+                    continue
+                why = None
+                break
+            if why is None and a.phone_hand >= 0.5 and hands is not None:
+                m = max(bw, bh) * 0.5
+                near = any(x - m <= hx <= x + bw + m and y - m <= hy <= y + bh + m for pts in hands for hx, hy in pts)
+                if not near:
+                    why = "no hand"
+            if why is None:
+                kept.append(ph)
+            else:
+                rejected.append((ph, why))
+        return kept, rejected
 
     def person_target(self, persons, w, h):
         """No face: follow the biggest person, aiming where the head should be.
@@ -343,6 +393,7 @@ class Tracker:
         "face_score": (0.3, 0.95),
         "look_yaw": (0.1, 0.6),
         "memory_min_face": (30, 160),
+        "phone_hand": (0, 1),  # 1 = a phone counts only with a hand on it (MediaPipe)
     }
 
     def settings(self):
@@ -353,6 +404,7 @@ class Tracker:
             "face_score": self.args.min_score,
             "look_yaw": self.args.look_yaw,
             "memory_min_face": people_mod.MIN_FACE_PX,
+            "phone_hand": 1 if self.args.phone_hand >= 0.5 else 0,
         }
 
     def apply_settings(self, new):
@@ -368,6 +420,8 @@ class Tracker:
                     self.detector.yunet.setScoreThreshold(v)
             elif k == "memory_min_face":
                 people_mod.MIN_FACE_PX = int(v)
+            elif k == "phone_hand":
+                self.args.phone_hand = 1.0 if v >= 0.5 else 0.0
             else:
                 setattr(self.args, k, v)
         if self.object_detector is not None:
@@ -501,6 +555,13 @@ class Tracker:
             cv2.rectangle(frame, (int(x), int(y)), (int(x + ow), int(y + oh)), col, 3 if phone else 1)
             cv2.putText(frame, f"{'PHONE' if phone else 'person'} {score:.2f}", (int(x) + 3, int(y + oh) - 6),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.5, col, 1, cv2.LINE_AA)
+        with self.lock:
+            rejected = list(self.rejected_phones)
+        for (_c, score, x, y, ow, oh), why in rejected:
+            col = (140, 140, 140)
+            cv2.rectangle(frame, (int(x), int(y)), (int(x + ow), int(y + oh)), col, 1)
+            cv2.putText(frame, f"phone? {score:.2f} {why}", (int(x) + 3, int(y + oh) - 6),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, col, 1, cv2.LINE_AA)
         for i, (x, y, fw, fh, score, lm, *_) in enumerate(faces):
             pose = self.poses[i] if i < len(self.poses) else None
             look = pose is not None and self.facing(pose)
@@ -687,6 +748,10 @@ def main():
     p.add_argument("--phone-score", type=float, default=0.4, help="phone detection confidence (full frame)")
     p.add_argument("--phone-crop-score", type=float, default=0.35,
                    help="phone confidence in the second pass, on each person's upper body (enlarged)")
+    p.add_argument("--phone-hand", dest="phone_hand", action="store_const", const=1.0, default=0.0,
+                   help="a phone counts only with a hand on it (MediaPipe hands; also a dashboard switch)")
+    p.add_argument("--phone-anywhere", action="store_true",
+                   help="old behaviour: count phones anywhere, even not held by a person")
     p.add_argument("--no-eyes", dest="eyes", action="store_false",
                    help="disable closed-eye detection (MediaPipe)")
     p.add_argument("--eyes-closed", type=float, default=0.5,

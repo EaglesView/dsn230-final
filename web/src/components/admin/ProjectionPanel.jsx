@@ -59,6 +59,7 @@ export default function ProjectionPanel({ controls, update, sendLayoutSetup, sen
           <Toggle checked={controls.wall !== false} onChange={(v) => update({ wall: v })} label="Mur des personnes rencontrées" />
           <Toggle checked={controls.eyeFeather !== false} onChange={(v) => update({ eyeFeather: v })} label="Bords de l'oeil adoucis" />
           <Toggle checked={controls.noPhone !== false} onChange={(v) => update({ noPhone: v })} label="« NO PHONE » quand un téléphone apparaît" />
+          <Toggle checked={controls.rageTint !== false} onChange={(v) => update({ rageTint: v })} label="Écran rouge pendant un doigt d'honneur" />
         </div>
 
         <div className="flex flex-col gap-3">

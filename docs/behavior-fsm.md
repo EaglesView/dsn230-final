@@ -68,6 +68,8 @@ someone present → Follow, otherwise → Sleep.
 | **Peek** | checking | slit (≈20 %) | toward the phone | — | 1.2 s → settle |
 | **Flinch** | touched | **slam shut** (60 ms), 2–3 quick blinks | small shake | pupil constricts; reopens *narrowed* (annoyed glare) for a few s | 1.4 s → settle |
 | **Sulk** | 3 touches in 15 s | shut | turned away | ignores everyone | 8 s (touches extend it during the first 25 s, so 33 s at most) |
+| **Enraged** | a middle finger held up 0.5 s (any awake state) | narrowed | **straight at them**, leaning in (zoom ×1.15) | trembles, pupil pinpoint, **the whole projection turns red** | finger down (0.3 s) or 10 s → Offended |
+| **Offended** | after Enraged | narrowed glare | turned away | — | 4 s → Follow (ignores the finger for 3 s) |
 | **FallAsleep** | the person left | drowsy, then closed over 3 s | lingers where they left | — | they return → Follow; 3 s → Sleep |
 | **Offline** | camera lost | open | wanders (saccades) | touch still works | camera back → settle |
 
@@ -94,7 +96,8 @@ dashboard later).
 | `looking` | someone faces the eye (head yaw / pitch within ~25°) **with their eyes open** | 0.25 s | 0.5 s | Inspect and SnapBack must feel responsive |
 | `eyesClosed` | the followed face's eyes are shut (MediaPipe blink score ≥ 0.5) | 0.4 s | 0.15 s | a normal blink (100–300 ms) doesn't count |
 | `seen` | someone is in view right now | 0 | 0.4 s | Inspect only on a person actually there, not during the 2.5 s `present` hold |
-| `phone` | a phone is detected | 0.5 s | 1.5 s | false positives (wallets, dark rectangles) |
+| `phone` | a phone is held up by someone (server filters: on a person, chest to face; optionally a hand on it) | 0.5 s | 1.5 s | false positives (wallets, dark rectangles) |
+| `middleFinger` | MediaPipe sees the gesture on someone's hand | 0.5 s | 0.3 s | a passing hand doesn't count |
 | `cameraOk` | a camera message arrived < 1.5 s ago | — | — | perception stalls become Offline, not frozen input |
 | `touchSeq` | count of touch-down edges | — | — | edges < 250 ms apart are bounce; held > 8 s = stuck sensor (flagged) |
 
