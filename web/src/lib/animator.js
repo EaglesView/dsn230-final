@@ -32,12 +32,14 @@ const LOOK = {
   Flinch: { lids: [0, 0, 1], rate: 60, blinks: null, gaze: "target", gazeSpeed: 8, zoom: 1, pupil: 0.95 },
   Sulk: { lids: [0, 1, 0.45], rate: 8, blinks: null, gaze: "away", gazeSpeed: 3, zoom: 1, pupil: 0.6 },
   FallAsleep: { lids: [1, 0, 0], rate: 1.1, blinks: null, gaze: "linger", gazeSpeed: 2, zoom: 1, pupil: -0.2 },
-  // Middle finger: a cold, narrowed glare, turning away; pupil pinpoint.
+  // Middle finger up: narrowed, staring straight at them, leaning in, pupil pinpoint.
+  Enraged: { lids: [0, 0, 0.55], rate: 18, blinks: null, gaze: "target", gazeSpeed: 25, zoom: 1.15, pupil: 0.95 },
+  // Finger down: a cold, narrowed glare, turning away; pupil pinpoint.
   Offended: { lids: [0, 0, 0.45], rate: 12, blinks: null, gaze: "away", gazeSpeed: 6, zoom: 1, pupil: 0.75 },
 };
 
 // How fast the zoom moves: Inspect creeps in, SnapBack jumps back.
-const ZOOM_RATE = { Inspect: 1.2, SnapBack: 18 };
+const ZOOM_RATE = { Inspect: 1.2, SnapBack: 18, Enraged: 6 };
 
 const ease = (v, goal, rate, dt) => v + (goal - v) * (1 - Math.exp(-rate * dt));
 
@@ -132,7 +134,9 @@ export class EyeAnimator {
     this.reveal = ease(this.reveal, revealGoal, revealGoal ? 0.7 : 6, dt);
     if (this.reveal < 1e-3 && !revealGoal) this.reveal = 0;
 
-    this.shake = state === "Flinch" && age < 450 ? 1 - age / 450 : 0;
+    if (state === "Flinch") this.shake = age < 450 ? 1 - age / 450 : 0;
+    else if (state === "Enraged") this.shake = 0.25 + 0.15 * noise1(now / 120); // trembling with rage
+    else this.shake = 0;
 
     // Mix: the three keys add up in Blender, so don't let them over-close.
     const b = Math.min(Math.max(this.blink, pulse), 1 - this.wake);

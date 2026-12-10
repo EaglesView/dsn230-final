@@ -27,6 +27,8 @@ export default function EyeView() {
   const [mediaFile, setMediaFile] = useState(null); // { url, kind } from the dashboard
   // A phone is out (the eye hides from it): NO PHONE over the projection.
   const [phoneAlert, setPhoneAlert] = useState(false);
+  // A middle finger is up (Enraged): the whole projection turns red.
+  const [rage, setRage] = useState(false);
   // First launch (no saved layout): open the projection setup.
   const [setup, setSetup] = useState(() => !embed && !controlsStore.get().layout);
 
@@ -153,6 +155,7 @@ export default function EyeView() {
     busRef.current?.send({ type: "behaviorState", id: clientId, role: embed ? "preview" : "display", ...b });
     if (!embed) noteTransition(b, observedPerson()); // the wall's tallies
     setPhoneAlert(b.state === "Hide" || b.state === "Peek");
+    setRage(b.state === "Enraged");
   };
 
   // L: reopen the projection setup.
@@ -210,6 +213,7 @@ export default function EyeView() {
         <EyeCanvas controls={controls} onTelemetry={onTelemetry} onBehavior={onBehavior} className="absolute inset-0" />
       </div>
       {phoneAlert && !embed && controls.behavior && controls.noPhone !== false && <NoPhone />}
+      {!embed && controls.rageTint !== false && <RageTint on={rage && controls.behavior} />}
       {setup && <LayoutSetup rect={controls.layout ?? undefined} onSave={saveLayout} onCancel={controls.layout ? () => setSetup(false) : undefined} />}
 
       {controls.debug && telemetry && (
@@ -255,5 +259,24 @@ export default function EyeView() {
         </a>
       )}
     </main>
+  );
+}
+
+/** Red over the whole projection while a middle finger is up. Multiply keeps
+ *  the blacks black and turns the eye white and the wall red; a slow pulse
+ *  on top. Always mounted so it fades in (fast) and out (slow). */
+function RageTint({ on }) {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-0"
+      style={{ opacity: on ? 1 : 0, transition: `opacity ${on ? 150 : 900}ms ease-out` }}
+    >
+      <div className="absolute inset-0" style={{ background: "#f75049", mixBlendMode: "multiply" }} />
+      <div
+        className="absolute inset-0 animate-pulse"
+        style={{ background: "radial-gradient(ellipse at center, transparent 35%, rgba(247, 80, 73, 0.55) 100%)" }}
+      />
+    </div>
   );
 }

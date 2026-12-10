@@ -28,6 +28,7 @@ export const BEHAVIOR_INFO = {
   Hide: { fr: "Cachette", tone: "legendary", exit: "téléphone parti / toutes les 6 s → Coup d'oeil" },
   Peek: { fr: "Coup d'oeil", tone: "legendary", exit: "1,2 s → retour au calme (encore un téléphone → Cachette)" },
   Flinch: { fr: "Sursaut", tone: "primary", exit: "1,4 s → retour au calme · 3 touchers en 15 s → Bouderie" },
+  Enraged: { fr: "Furieux", tone: "primary", exit: "écran rouge tant que le doigt est levé (10 s max) → Offensé" },
   Offended: { fr: "Offensé", tone: "primary", exit: "4 s → Suivi (ignore le doigt pendant 3 s)" },
   Sulk: { fr: "Bouderie", tone: "primary", exit: "8 s (prolongée par les touchers, 33 s max) → retour au calme" },
 };

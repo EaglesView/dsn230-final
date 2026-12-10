@@ -60,6 +60,7 @@ const BEHAVIOR_COLOR = {
   Flinch: 0xf75049,
   Sulk: 0xf75049,
   FallAsleep: 0x30304a,
+  Enraged: 0xf75049,
   Offended: 0xf75049,
 };
 

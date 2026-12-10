@@ -74,7 +74,7 @@ npm run camera -- --camera 1       # forcer une caméra
   largeur de la personne). L'oeil se réveille à 12 % (réglable: **Taille « proche »**),
   ou si quelqu'un le fixe 2 s de plus loin.
 - `looking`: un visage est tourné vers la caméra (`--look-yaw`, `--look-pitch`).
-- `phone`: un téléphone est détecté (`--phone-score`).
+- `phone`: quelqu'un tient un téléphone levé (`--phone-score`, voir « Téléphones » plus bas).
 - `eyesClosed`, `blink`: les yeux de la personne suivie sont fermés (MediaPipe, optionnel).
 
 `http://localhost:8787/face.jpg`: recadrage du visage suivi (256×256, en miroir), pour la
@@ -100,9 +100,29 @@ fait (fixé l'oeil, touché, téléphone...) et en fait les fiches du mur autour
 `hands_detect.py` (MediaPipe Hand Landmarker, `models/hand_landmarker.task`) cherche les
 mains dans le haut du corps de chaque personne (agrandi, pour voir plus loin, ~2–3 m) et
 reconnaît le geste: majeur tendu, index, annulaire et auriculaire repliés. Champ
-`middleFinger` dans chaque message; l'oeil doit le voir 0,5 s pour réagir (« Offensé »:
-regard noir, se détourne 4 s). Même dépendance optionnelle que les yeux fermés
+`middleFinger` dans chaque message; l'oeil doit le voir 0,5 s pour réagir: **Furieux** tant que le
+doigt est levé (10 s max; toute la projection devient rouge, l'oeil fixe la personne et tremble),
+puis **Offensé** (regard noir, se détourne 4 s). L'écran rouge se coupe dans l'admin, panneau
+Projection. Même dépendance optionnelle que les yeux fermés
 (`requirements-eyes.txt`); `--no-hands` désactive. L'aperçu dessine les mains (rouge = geste).
+
+## Téléphones: seulement ceux qu'on tient
+
+NanoDet voit parfois un téléphone dans n'importe quel rectangle sombre (cadre, écran, boîte).
+Le serveur ne garde donc qu'un téléphone:
+
+1. **sur une personne**: son centre est dans la boîte d'une personne (un peu élargie, pour un
+   bras tendu). Les cadres, écrans et objets posés sont ignorés;
+2. **tenu levé**: dans les 60 % du haut de la personne (de la poitrine au visage), pas à la
+   taille. Si la personne est coupée par le bas de l'image (proche de la caméra), toute hauteur
+   compte;
+3. **avec une main dessus** (au choix, **éteint par défaut**): un point d'une main MediaPipe touche
+   le téléphone. Moins de fausses alertes, mais la main qui tient le téléphone est souvent à
+   moitié cachée et peut être manquée. Interrupteur dans l'admin, panneau Caméra, ou
+   `--phone-hand`. Sans MediaPipe, sans effet.
+
+Dans l'aperçu, les téléphones écartés sont en gris avec la raison (`no person`, `too low`,
+`no hand`). `--phone-anywhere` revient à l'ancien comportement (tous les téléphones).
 
 ## Capteur de toucher (Adafruit, USB)
 
