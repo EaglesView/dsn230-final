@@ -54,8 +54,9 @@ export const TUNING = {
   lookOffMs: 500,
   eyesClosedOnMs: 400, // shut this long = really closed (a normal blink is 100-300 ms)
   eyesClosedOffMs: 150,
-  phoneOnMs: 500, // a phone must be seen this long (false positives)
-  phoneOffMs: 1500,
+  phoneOnMs: 2000, // a phone must be around this long, seen in phoneOnShare of the frames (false positives)
+  phoneOnShare: 0.7, // (not 100 %: the detector flickers even on a real phone)
+  phoneOffMs: 1500, // gone: seen in under 20 % of the frames over this long
   cameraStaleMs: 1500, // no camera frame this long -> cameraOk = false
   touchGapMs: 250, // touch edges closer than this are sensor bounce
   touchStuckMs: 8000, // touch held longer = sensor stuck, ignore until released
@@ -300,6 +301,50 @@ export class Debounce {
 }
 
 /**
+ * Boolean by vote, for flickering detectors. Turns on once something has
+ * been around for `onMs` since it first appeared AND was seen in at least
+ * `share` of the samples since then; off when it was seen in at most
+ * `offShare` of the samples over the last `offMs`. A real phone seen in 80 %
+ * of the frames gets through after onMs; a false one flashing now and then
+ * never does. A candidate that fades (seen in < 30 % of the last 0.5 s)
+ * starts over.
+ */
+export class Vote {
+  constructor(onMs, offMs, share = 0.7, offShare = 0.2) {
+    Object.assign(this, { onMs, offMs, share, offShare });
+    this.value = false;
+    this.since = null; // first sighting of the current candidate
+    this.samples = []; // [time, 0|1], oldest first
+  }
+  #share(now, ms) {
+    let n = 0, yes = 0;
+    for (let i = this.samples.length - 1; i >= 0 && this.samples[i][0] > now - ms; i--) {
+      n++;
+      yes += this.samples[i][1];
+    }
+    return n ? yes / n : 0;
+  }
+  update(raw, now) {
+    this.samples.push([now, raw ? 1 : 0]);
+    const keep = Math.max(this.onMs * 3, this.offMs);
+    while (this.samples.length && this.samples[0][0] < now - keep) this.samples.shift();
+    if (this.value) {
+      if (this.#share(now, this.offMs) <= this.offShare) {
+        this.value = false;
+        this.since = null;
+      }
+      return this.value;
+    }
+    if (raw && this.since === null) this.since = now;
+    if (this.since !== null && this.#share(now, 500) < 0.3) this.since = null; // faded
+    if (this.since !== null && now - this.since >= this.onMs && this.#share(now, now - this.since + 1) >= this.share) {
+      this.value = true;
+    }
+    return this.value;
+  }
+}
+
+/**
  * Turns raw perception into the signals `step` reads.
  *   frame({ present, size, looking, phone }, now)   each camera message
  *   touch(down, now)                                 touch sensor level
@@ -309,7 +354,7 @@ export function createSignals(t = TUNING) {
   const present = new Debounce(t.presentOnMs, t.presentOffMs);
   const near = new Debounce(t.nearOnMs, t.nearOffMs);
   const looking = new Debounce(t.lookOnMs, t.lookOffMs);
-  const phone = new Debounce(t.phoneOnMs, t.phoneOffMs);
+  const phone = new Vote(t.phoneOnMs, t.phoneOffMs, t.phoneOnShare);
   const seen = new Debounce(0, 400); // in view right now (bridges single missed frames only)
   const eyesClosed = new Debounce(t.eyesClosedOnMs, t.eyesClosedOffMs);
   const finger = new Debounce(t.fingerOnMs, t.fingerOffMs);
@@ -356,7 +401,7 @@ export function createSignals(t = TUNING) {
         seen: seen.update(r.present, now),
         eyesClosed: p && shut,
         middleFinger: p && fing,
-        phone: phone.update(r.phone, now),
+        phone: ((phone.onMs = t.phoneOnMs), (phone.share = t.phoneOnShare), phone.update(r.phone, now)), // live tuning
         touchSeq,
         touchStuck,
       };

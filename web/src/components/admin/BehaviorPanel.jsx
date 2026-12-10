@@ -50,6 +50,7 @@ const KNOBS = [
   ["inspectMaxMs", "Inspection max", 5000, 40000, 1000, "s"],
   ["flinchMs", "Durée du sursaut", 600, 3000, 100, "s"],
   ["sulkMs", "Durée de la bouderie", 3000, 20000, 500, "s"],
+  ["phoneOnMs", "Téléphone vu avant de se cacher (70 % des images)", 500, 5000, 250, "s"],
   ["peekEveryMs", "Coup d'oeil toutes les", 2000, 15000, 500, "s"],
   ["fallAsleepMs", "Endormissement", 1000, 8000, 250, "s"],
   // Distance (portée, « s'approche ») is set in the Caméra panel, with the detection thresholds.
