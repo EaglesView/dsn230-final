@@ -6,7 +6,7 @@ export const LEGEND_ASPECT = 259 / 848; // height / width of legend.svg
  * The pictograms (eye, thumbs-down, hand, phone, touch) right under the
  * eye's area, as wide as it. The SVG is drawn in black, which would vanish
  * on the projection: it's used as a stencil (CSS mask) filled with the
- * theme colour instead.
+ * project's red (primary) instead.
  *
  * box: { x, y, w, h } in fractions of the screen (see legendBox).
  */
@@ -14,7 +14,7 @@ export default function Legend({ box }) {
   return (
     <div
       aria-hidden
-      className="absolute pointer-events-none bg-foreground/80"
+      className="absolute pointer-events-none bg-primary"
       style={{
         left: `${box.x * 100}%`,
         top: `${box.y * 100}%`,
