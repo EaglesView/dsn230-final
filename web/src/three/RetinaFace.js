@@ -7,7 +7,8 @@ const POLL_MS = 100; // ~10 images/s: plenty for a slow fade-in, light on the se
  *
  * Polls tools/camera/server.py's /face.jpg (a square crop of the followed
  * face, kept in memory only) while `active`, and draws it into a canvas
- * texture with a soft round falloff and a cool, reflection-like grade.
+ * texture, darkened like a retina: dimmed, a deep warm cast, a light cool
+ * reflection, and a round falloff that leaves only the middle lit.
  * Keeps the last face when a frame is missing, so a detection hiccup doesn't
  * flash the demo image.
  */
@@ -56,17 +57,25 @@ export class RetinaFace {
     const c = this.ctx;
     const s = this.canvas.width;
     c.save();
-    c.filter = "saturate(0.55) contrast(1.15) brightness(0.95)";
+    // Darker than the camera: seen from inside the eye, not on a screen.
+    c.filter = "saturate(0.5) contrast(1.25) brightness(0.62)";
     c.drawImage(img, 0, 0, s, s);
     c.restore();
-    // Cool tint, like a reflection in a wet, dark pupil.
-    c.globalCompositeOperation = "soft-light";
-    c.fillStyle = "rgba(60, 120, 160, 0.55)";
+    // Retina: a deep warm cast (the back of an eye is red-orange), by multiply
+    // so the darks stay dark...
+    c.globalCompositeOperation = "multiply";
+    c.fillStyle = "rgb(200, 120, 105)";
     c.fillRect(0, 0, s, s);
-    // Soft round falloff into the black of the pupil.
+    // ...then the cool, wet reflection on top, lighter than before.
+    c.globalCompositeOperation = "soft-light";
+    c.fillStyle = "rgba(60, 120, 160, 0.35)";
+    c.fillRect(0, 0, s, s);
+    // Falloff into the black of the pupil, starting closer to the centre: only
+    // the middle of the face is lit, like through a pupil.
     c.globalCompositeOperation = "source-over";
-    const g = c.createRadialGradient(s / 2, s / 2, s * 0.28, s / 2, s / 2, s * 0.5);
+    const g = c.createRadialGradient(s / 2, s / 2, s * 0.16, s / 2, s / 2, s * 0.5);
     g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(0.55, "rgba(0,0,0,0.45)");
     g.addColorStop(1, "rgba(0,0,0,1)");
     c.fillStyle = g;
     c.fillRect(0, 0, s, s);
