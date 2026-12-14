@@ -58,4 +58,6 @@ Ces instructions sont pour démarrer le projet dans son ensemble. Il est recomma
 
 ## Documentation du projet
 
+- [Compilation avancé (Compilation du Rig, projet Adafruit, etc.)](./docs/README.md)
 - [Difficultés encontrés durant le projet](./docs/DIFFICULTES.md)
+- [Utilisation de l'IA](./docs/USAGE_IA.md)

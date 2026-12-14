@@ -1,0 +1,16 @@
+# Utilisation de l'IA
+L'Utilisation de l'IA à été essentielle aux itérations rapides du projet. Cependant, ce document à pour vu de démontrer l'entièreté de l'utilisation de l'IA dans le projet, quels IA, et un commentaire si la tâche aurait pu être évité ou remplacé par l'humain avec retrospective.
+
+| Tâche | IA? (modèle ou agent) | Rétrospective |
+| -------------------- | ---------- | ------------- |
+| Itérations et tests rapides sur plusieurs technologies | Claude Code (Opus 5) | Utiliser tout les dépots libre-source déja disponible et les éxecuter et tester avec notre matériel. Il ne différait pas assez pour justifier l'IA pour tester une technologie. Cependant, le produit avait déjà un look final du aux prompts de bases |
+| Manipulations *Uncanny* au modèle 3D (Cils, transfert de la peau pour webGPU, etc.) | Claude Code (Opus 5) | Test des fonctionnalités agentiques avec Blender pour changer le shader de peau pour être compatible avec webgpu. Hallucination du modèle l'a fait insisté de créer des cils, que nous avons gardé pour l'effet *Uncanny*. Ajoute au charme de notre message en soit, mais la création de textures webgpu aurait pris juste un peu plus de temps |
+| Modèle 3D de l'oeuil, animations de la paupière, rig de la paupière | **AUCUN IA** (a part les cils, voir point précédent) | Seul le script de transfert pour web à été généré par IA. Laurian à utilisé un modèle d'oeuil en ligne, que Jean-Marc à animé avec une gestion de l'ouverture de la pupille. La peau a été animé par Laurian et Jean-Marc à transféré les modèles pour le web. |
+| Styles de police, choix de couleurs, composantes du panneau administration | **Aucun IA** | Composantes importés d'un projet précédent (magix-web3), Tout le css à été créé par Jean-Marc, ainsi que les composantes react, importés dans le projet. L'IA à manipulé ces composantes React pour les ajouter dans l'interface administrateur |
+| Interface Administrateur et calibration | Claude Code (Opus 5+ Sonnet 5) | Création d'un menu rapide, très esthétique, qui peux presque être projeté en direct de par son style dystopien. Le hic est que l'interface s'incrémente de fonctionnalités, qui sont parfois défuntes à la fin du projet. Le *vibecoding* apporte cette tendance. |
+| Présentation powerpoint de classe, écriture du Cartel, Écriture de toute documentation Markdown au projet | **Aucun IA** | *"On vous fera pas lire de la* **_slop_***"* <br> - Toute l'équipe |
+
+## En rétrospective
+L'utilisation de l'IA sans contextualisation socio-économique est un outil magnifique. Cependant, il représente également le résultat de la disparité des richesses mondiales, qui accélère l'exploitation d'humains et d'environnements dans son processus. Il est un souhait que les IA puissent être des outils locaux résultant d'une consommation d'énergie faible, comme un téléphone. Cependant, des Centaines de *Watts* sont utilisés à chaque requête, des requêtes qui traversent parfois des pays ou des continents pour être calculés.
+
+Également, pour le respect des professeurs et chargés de cours, aucun texte lié au [README.md](../README.md) de la page d'acceuil , ou document de présentation / remise n'a été généré par IA. Tout texte IA du README précédent à été changé et remplacé. La documentation en anglais restante au projet et le produit de l'IA se documentant au fil des anciens processus.
