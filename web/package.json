@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "camera": "node scripts/camera.mjs",
+    "eye:rig": "node scripts/blender.mjs",
     "test": "node --test test/*.test.mjs",
     "fsm:camera": "node scripts/fsm-probe.mjs",
     "doctor": "node scripts/doctor.mjs"
