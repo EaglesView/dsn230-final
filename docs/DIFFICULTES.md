@@ -8,6 +8,10 @@ Notre équipe à passé beaucoup trop de temps à essayer de créer un rendu fid
 
 Nous avons donc entamé un travail de collaboration, Jean-Marc et Laurian, afin de créer un visuel convaincant pour l'oeuil avec les limitations du web. Nous avons commencé par utiliser WebGPU au lieu de WebGL pour le rendu web. Ce nouveau moteur de rendu permet plus de performances tirés pour de meilleurs résultats. Ensuite, Laurian à créé une texture de peau pour le modèle, avec Blender et Cycles, qui a été traduite pour le web avec l'aide de L'IA (Claude Code - Opus 5.5).
 
+### Rendu de l'oeuil tout court
+
+Au début de cet idée, nous voulions utiliser l'oeuil d'Éloise pour le projet et simplement utiliser de vrais images. cependant, durant la création, plusieurs cas d'usages sont ressortis comme étant problématiques avec l'oeuil, la quantité d'images est devenu énorme à prendre. De multiples états signifiait soit un travail en amont d'édition vidéo en direct, ou plus de contenu vidéo. l'équipe avait une difficulté avec ces principes, et Après avoir vu un oeuil en 3D pour la première fois la semaine suivante, nous avons donc commencé le développement du projet avec l'oeuil en 3D.
+
 ### Définition du concept et illustration des démarches
 
 Notre concept se fie sur les interactions des gens autour de l'oeuil, et les choix de design que nous avions fait sont concentrés autour du minimalisme, modernisme militaire. Ce qui veux dire que l'ornamentation est minimale et limité. Nous ne voulions pas écrire directement les instructions à l'utilisateur, et ne rien écrire à prouvé dans nos tests initiaux que les utilisateurs ne peuvent deviner les interactions possible avec l'oeuil, surtout qu'ils sont limités. Nous avons donc ajouté, à la dernière minute, de l'iconographie en bas de l'oeuil invitant les gens a toucher, envoyer un doigt d'honneur ou bien saluer l'oeuil. Lors de l'évènement, la réaction face à ces icônes ont permis à la majorité des invités de l'évènement d'explorer toutes les fonctionnalités du projet.
